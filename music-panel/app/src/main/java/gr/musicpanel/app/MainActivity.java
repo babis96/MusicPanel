@@ -20,7 +20,15 @@ import java.util.Date;
 
 /** Local project workspace. Every external action is initiated by the user. */
 public final class MainActivity extends Activity {
- private static final int BG=0xff111827,PANEL=0xff1f2937,TEXT=0xfff3f4f6,MUTED=0xffb6c2d2,BLUE=0xff2563eb;
+ private int BG,PANEL,TEXT,MUTED,PRIMARY,ON_PRIMARY;
+ private void palette(){
+  boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+  BG=dark?PanelUx.DARK_BG:PanelUx.LIGHT_BG;PANEL=dark?PanelUx.DARK_SURFACE:PanelUx.LIGHT_SURFACE;
+  TEXT=dark?PanelUx.DARK_TEXT:PanelUx.LIGHT_TEXT;MUTED=dark?PanelUx.DARK_MUTED:PanelUx.LIGHT_MUTED;
+  PRIMARY=TEXT;ON_PRIMARY=BG;
+  getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+  getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+ }
  private static final String DEMO_PACKAGE="gr.actioncarddemo.app",KEY="project_book_v1";
  private SharedPreferences prefs;
  private ProjectBook book;
@@ -41,23 +49,26 @@ public final class MainActivity extends Activity {
  private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
  private LinearLayout card(LinearLayout parent){LinearLayout l=column();l.setBackground(shape(PANEL));l.setPadding(dp(10),dp(10),dp(10),dp(10));add(parent,l,8);return l;}
  private Button makeButton(String label,boolean primary,Runnable action){
-  Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(Color.WHITE);b.setTextSize(14);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(8),dp(5),dp(8),dp(5));b.setBackground(shape(primary?BLUE:0xff374151));b.setOnClickListener(v->action.run());return b;
+  Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(primary?ON_PRIMARY:TEXT);b.setTextSize(14);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(dp(48));b.setPadding(dp(10),dp(6),dp(10),dp(6));
+  int ripple=primary?0x33ffffff:0x33088888;
+  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ripple),shape(primary?PRIMARY:PANEL),null));
+  b.setElevation(0);b.setStateListAnimator(null);b.setOnClickListener(v->action.run());return b;
  }
  private void button(LinearLayout parent,String label,boolean primary,Runnable action){add(parent,makeButton(label,primary,action),6);}
  private boolean twoColumns(){
   Configuration c=getResources().getConfiguration();
-  return SplitLayout.twoColumns(c.screenWidthDp,c.fontScale);
+  return PanelUx.columns(c.screenWidthDp,c.fontScale);
  }
  private void pair(String a,boolean primary,Runnable first,String b,boolean secondPrimary,Runnable second){
   if(!twoColumns()){button(body,a,primary,first);button(body,b,secondPrimary,second);return;}
   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
   Button left=makeButton(a,primary,first),right=makeButton(b,secondPrimary,second);
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1f);lp.rightMargin=dp(4);
-  row.addView(left,lp);row.addView(right,new LinearLayout.LayoutParams(0,-1,1f));add(body,row,6);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f);lp.rightMargin=dp(6);
+  row.addView(left,lp);row.addView(right,new LinearLayout.LayoutParams(0,-2,1f));add(body,row,6);
  }
  private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
  @Override public void onCreate(Bundle state){
-  super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+  super.onCreate(state);palette();
   prefs=getSharedPreferences("project_control",MODE_PRIVATE);
   synchronized(STORE_LOCK){
    reload();
@@ -139,9 +150,9 @@ public final class MainActivity extends Activity {
    else updateRatio(current);
   });
  }
- private String renderKey(SplitLayout layout){return layout.state.name()+":"+twoColumns()+":"+getResources().getConfiguration().fontScale;}
+ private String renderKey(SplitLayout layout){return isInMultiWindowMode()+":"+twoColumns()+":"+getResources().getConfiguration().fontScale;}
  private void updateRatio(SplitLayout layout){
-  if(ratioCaption!=null)ratioCaption.setText(layout.state==SplitLayout.State.READY?"Panel "+layout.percent+"% · διάταξη εντός στόχου":layout.caption());
+  if(ratioCaption!=null)ratioCaption.setText(layoutSummary(layout));
   if(ratioBar!=null&&layout.verticalRatio()){
    ratioBar.setPercent(layout.percent);
   }
@@ -169,61 +180,44 @@ public final class MainActivity extends Activity {
   }catch(RuntimeException ignored){}}
   return SplitLayout.diagnostic(split,sdk,0,0,0,0,0,0,0,0);
  }
- private void ratioCoach(SplitLayout layout){
-  ratioCaption=text(layout.caption(),14,TEXT,true);add(body,ratioCaption,0);
-  if(layout.verticalRatio()){
-   ratioBar=new RatioGuide();ratioBar.setPercent(layout.percent);add(body,ratioBar,3);
+ private String layoutSummary(SplitLayout l){
+  if(l.state==SplitLayout.State.FULL)return "";
+  if(l.verticalRatio())return "Panel "+l.percent+"%"+(l.state==SplitLayout.State.READY?"":" · στόχος 33%");
+  return "Διαιρεμένη οθόνη";
+ }
+ private void quickProjects(ProjectBook.Project active){
+  java.util.List<ProjectBook.Project> quick=PanelUx.quick(book.projects,book.selected);
+  if(quick.isEmpty()){button(body,"+ Νέο έργο",true,this::newProject);return;}
+  ProjectBook.Project a=quick.get(0);
+  if(quick.size()==1)button(body,PanelUx.label(book,a),a.id.equals(book.selected),()->continueProject(a));
+  else{
+   ProjectBook.Project b=quick.get(1);
+   pair(PanelUx.label(book,a),a.id.equals(book.selected),()->continueProject(a),PanelUx.label(book,b),b.id.equals(book.selected),()->continueProject(b));
   }
-  add(body,text(layout.message(),13,MUTED,false),5);
-  if(layout.state==SplitLayout.State.SMALL||layout.state==SplitLayout.State.LARGE)add(body,text(layout.adjustment(),12,MUTED,false),2);
-  pair("Οδηγίες",false,this::layoutHelp,"Ρυθμίσεις",false,()->{showManagement=true;render();});
- }
- private void compactProjects(ProjectBook.Project p){
-  if(p==null){button(body,"+ Νέο έργο",true,this::newProject);return;}
-  if(book.projects.size()==2){
-   ProjectBook.Project a=book.projects.get(0),b=book.projects.get(1);
-   String nameA=shortProjectName(a),nameB=shortProjectName(b);
-   pair(nameA,p.id.equals(a.id),()->continueProject(a),nameB,p.id.equals(b.id),()->continueProject(b));
-  }else if(book.projects.size()==1)button(body,shortProjectName(p),true,()->continueProject(p));
-  else button(body,shortProjectName(p)+" ▾",true,this::chooseAndOpen);
-  pair("Νέα συνομιλία",false,()->handoffDialog(p),"Ρυθμίσεις",false,()->{showManagement=true;render();});
- }
- private String shortProjectName(ProjectBook.Project p){
-  return p.name.equals("MusicPanel — Project Control Center")?"MusicPanel":p.name;
+  if(book.projects.size()>2)button(body,"Όλα τα έργα ("+book.projects.size()+")",false,this::chooseAndOpen);
+  pair("Νέα συνομιλία",false,()->{if(active!=null)handoffDialog(active);},"Ρυθμίσεις",false,()->{showManagement=true;render();});
  }
  private void render(){
   SplitLayout layout=windowLayout();layoutKey=renderKey(layout);ratioCaption=null;ratioBar=null;
-  boolean compact=isInMultiWindowMode();root.setPadding(dp(compact?8:16),dp(compact?6:8),dp(compact?8:16),dp(8));header.setTextSize(compact?15:21);
-  subtitle.setVisibility(compact?View.GONE:View.VISIBLE);header.setText(compact?"MusicPanel":"Project Control Center");
+  boolean compact=isInMultiWindowMode();
+  root.setPadding(dp(compact?10:16),dp(8),dp(compact?10:16),dp(8));header.setTextSize(compact?16:22);
+  header.setText(showManagement?"Ρυθμίσεις":"Έργα");subtitle.setVisibility(View.GONE);
   body.removeAllViews();
   if(blocked){add(body,text("Η αποθήκευση δεν είναι διαθέσιμη. Επανεκκίνησε την εφαρμογή.",15,TEXT,true),8);return;}
   ProjectBook.Project p=book.active();
-  if(compact&&!showManagement){
-   if(layout.state!=SplitLayout.State.READY){ratioCoach(layout);return;}
-   ratioCaption=text("Panel "+layout.percent+"% · διάταξη εντός στόχου",12,0xff86efac,true);add(body,ratioCaption,0);
-   compactProjects(p);
+  if(!showManagement){
+   quickProjects(p);
+   if(compact){ratioCaption=text(layoutSummary(layout),11,MUTED,false);add(body,ratioCaption,4);}
    return;
   }
-  if(showManagement)button(body,"Επιστροφή στο panel",true,()->{showManagement=false;render();});
-  add(body,text("Ποιο έργο συνεχίζουμε;",14,TEXT,true),4);
-  if(!compact)add(body,text("Στόχος: ChatGPT 2/3 επάνω · MusicPanel 1/3 κάτω",12,MUTED,false),2);
-  for(ProjectBook.Project project:book.projects){
-   boolean linked=!book.currentChat(project).isEmpty();
-   button(body,shortProjectName(project)+(linked?"":" · Σύνδεση"),true,()->continueProject(project));
-  }
-  if(p!=null&&showManagement){
-   LinearLayout c=card(body);
-   add(c,text("Ενεργό: "+p.name,13,MUTED,true),0);
-   button(c,"Αντιγραφή εντολής συνέχειας",false,()->copy(continuation(p)));
-   if(!book.currentChat(p).isEmpty())button(c,"Αντιγραφή εντολής και άνοιγμα",false,()->{if(copyText(continuation(p)))openChat(book.currentChat(p));});
-   button(c,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
-  }
-  button(body,"Διάταξη οθόνης",false,this::layoutHelp);
-  button(body,showManagement?"Επιστροφή στο panel":"Ρυθμίσεις και ιστορικό",false,()->{showManagement=!showManagement;render();});
-  if(!showManagement)return;
+  button(body,"Επιστροφή στα έργα",true,()->{showManagement=false;render();});
   if(p!=null){
-   button(body,"Επιλογή έργου χωρίς άνοιγμα",false,this::chooseProject);
-   button(body,"Συνομιλίες · ιστορικό συνδέσμων",false,()->chats(p));
+   add(body,text("Ενεργό έργο · "+PanelUx.name(p),14,TEXT,true),10);
+   button(body,"Επιλογή άλλου έργου",false,this::chooseProject);
+   button(body,"Σύνδεσμοι συνομιλιών",false,()->chats(p));
+   button(body,"Αντιγραφή εντολής συνέχειας",false,()->copy(continuation(p)));
+   if(!book.currentChat(p).isEmpty())button(body,"Αντιγραφή εντολής και άνοιγμα",false,()->{if(copyText(continuation(p)))openChat(book.currentChat(p));});
+   button(body,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
    button(body,"Στόχος · εκκρεμότητες · επόμενο βήμα",false,()->edit(p));
    button(body,"Ουρά εργασιών",false,()->tasks(p));
    button(body,"Καταγραφή αποτελέσματος / QA",false,()->record(p));
@@ -232,15 +226,48 @@ public final class MainActivity extends Activity {
    button(body,"Κοινοποίηση σύνοψης",false,()->share(book.brief(p)));
    button(body,"Εξαγωγή ιστορικού",false,()->share(fullHistory(p)));
   }
+  add(body,text("Εφαρμογή",14,TEXT,true),12);
   button(body,"+ Νέο έργο",false,this::newProject);
+  button(body,"Διάταξη οθόνης",false,this::layoutHelp);
   button(body,"Αντίγραφο ασφαλείας έργων",false,this::exportBook);
   button(body,"Επαναφορά αντιγράφου έργων",false,this::importBook);
  }
- private void chooseAndOpen(){
-  String[] names=new String[book.projects.size()];
-  for(int i=0;i<names.length;i++)names[i]=book.projects.get(i).name;
-  java.util.ArrayList<ProjectBook.Project> rows=new java.util.ArrayList<>(book.projects);
-  new AlertDialog.Builder(this).setTitle("Συνέχεια έργου").setItems(names,(d,i)->continueProject(rows.get(i))).setNegativeButton("Κλείσιμο",null).show();
+ private void chooseAndOpen(){projectPicker(true);}
+ private void projectPicker(boolean open){
+  final String expected=storedRaw;
+  final java.util.ArrayList<ProjectBook.Project> snapshot=new java.util.ArrayList<>(book.projects);
+  final java.util.ArrayList<ProjectBook.Project> visible=new java.util.ArrayList<>();
+  LinearLayout l=dialogForm();
+  EditText search=field(l,"Αναζήτηση έργου","",false,120);
+  TextView count=text("",12,MUTED,false);add(l,count,4);
+  ListView list=new ListView(this);list.setDividerHeight(dp(1));
+  java.util.ArrayList<String> labels=new java.util.ArrayList<>();
+  ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,labels){
+   @Override public View getView(int pos,View view,android.view.ViewGroup parent){
+    TextView t=(TextView)super.getView(pos,view,parent);t.setTextColor(TEXT);t.setTextSize(15);t.setMinHeight(dp(48));return t;
+   }
+  };
+  list.setAdapter(adapter);
+  int height=Math.max(96,Math.min(260,getResources().getConfiguration().screenHeightDp/2));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(height));l.addView(list,lp);
+  Runnable refresh=()->{
+   visible.clear();visible.addAll(PanelUx.search(snapshot,val(search)));labels.clear();
+   for(ProjectBook.Project project:visible)labels.add(PanelUx.label(book,project));
+   adapter.notifyDataSetChanged();count.setText(visible.isEmpty()?"Δεν βρέθηκε έργο":visible.size()+" από "+snapshot.size()+" έργα");
+  };
+  search.addTextChangedListener(new android.text.TextWatcher(){
+   public void beforeTextChanged(CharSequence v,int a,int c,int f){}
+   public void onTextChanged(CharSequence v,int a,int before,int count){refresh.run();}
+   public void afterTextChanged(android.text.Editable e){}
+  });
+  AlertDialog d=new AlertDialog.Builder(this).setTitle(open?"Όλα τα έργα":"Επιλογή έργου").setView(wrap(l)).setNegativeButton("Κλείσιμο",null).setNeutralButton("+ Νέο έργο",(x,i)->newProject()).create();
+  list.setOnItemClickListener((parent,view,pos,id)->{
+   if(pos<0||pos>=visible.size())return;
+   ProjectBook.Project chosen=visible.get(pos);d.dismiss();
+   if(!expected.equals(storedRaw)){render();toast("Τα έργα άλλαξαν. Επίλεξε ξανά.");return;}
+   if(open)continueProject(chosen);else saveAt(expected,()->book.select(chosen.id));
+  });
+  refresh.run();d.show();if(d.getWindow()!=null)d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
  }
  private String continuation(ProjectBook.Project p){
   return "Συνέχισε το έργο "+p.name+" από το τελευταίο πραγματικό checkpoint της παρούσας συνομιλίας. Διαχειρίσου εσύ τον σχεδιασμό, την υλοποίηση και το QA με τα διαθέσιμα εργαλεία. Στο τέλος δώσε μία συγκεκριμένη επόμενη ενέργεια ή ένα κουμπί συνέχειας για να το ενεργοποιήσω εγώ. Μην θεωρήσεις εκκρεμή ή ανεπιβεβαίωτη εργασία ολοκληρωμένη.";
@@ -274,13 +301,9 @@ public final class MainActivity extends Activity {
   String expected=storedRaw;
   LinearLayout l=dialogForm();EditText name=field(l,"Όνομα έργου","",false,120);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Νέο έργο").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Δημιουργία",null).create();
-  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->book.add(val(name)))){d.dismiss();edit(book.active());}}));d.show();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->book.add(val(name)))){d.dismiss();linkDialog(book.active(),"",true);}}));d.show();
  }
- private void chooseProject(){
-  String expected=storedRaw;
-  String[] names=new String[book.projects.size()],ids=new String[names.length];for(int i=0;i<names.length;i++){names[i]=book.projects.get(i).name;ids[i]=book.projects.get(i).id;}
-  new AlertDialog.Builder(this).setTitle("Επιλογή έργου").setItems(names,(d,i)->{String id=ids[i];saveAt(expected,()->book.select(id));}).setNegativeButton("Κλείσιμο",null).show();
- }
+ private void chooseProject(){projectPicker(false);}
  private void edit(ProjectBook.Project p){
   String expected=storedRaw;
   LinearLayout l=dialogForm();
@@ -454,7 +477,7 @@ public final class MainActivity extends Activity {
   SplitLayout current=windowLayout();
   String guidance;
   switch(current.state){
-   case SMALL:case LARGE:guidance=current.message()+" Ο λευκός δείκτης δείχνει το τρέχον μέγεθος· η πράσινη ζώνη τον στόχο.";break;
+   case SMALL:case LARGE:guidance=current.message()+" Στόχος περίπου 33%. Τα έργα παραμένουν διαθέσιμα ανεξάρτητα από το ποσοστό.";break;
    case READY:guidance="Το παράθυρο του MusicPanel είναι εντός στόχου. Επιβεβαίωσε οπτικά ότι το ChatGPT είναι επάνω.";break;
    default:guidance="Στις πρόσφατες εφαρμογές, ξεκίνησε τη διαιρεμένη οθόνη από το ChatGPT και επίλεξε MusicPanel ως δεύτερη εφαρμογή.";break;
   }

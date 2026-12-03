@@ -27,7 +27,8 @@ jobs:
       - name: Test project records
         run: |
           mkdir -p /tmp/pcc-tests
-          javac -encoding UTF-8 -d /tmp/pcc-tests music-panel/app/src/main/java/gr/musicpanel/app/ProjectBook.java music-panel/tests/ProjectBookTest.java music-panel/app/src/main/java/gr/musicpanel/app/SplitLayout.java music-panel/tests/SplitLayoutTest.java
+          javac -encoding UTF-8 -d /tmp/pcc-tests music-panel/app/src/main/java/gr/musicpanel/app/ProjectBook.java music-panel/tests/ProjectBookTest.java music-panel/app/src/main/java/gr/musicpanel/app/SplitLayout.java music-panel/tests/SplitLayoutTest.java music-panel/app/src/main/java/gr/musicpanel/app/PanelUx.java music-panel/tests/PanelUxTest.java
+          java -cp /tmp/pcc-tests gr.musicpanel.app.PanelUxTest
           java -cp /tmp/pcc-tests gr.musicpanel.app.ProjectBookTest
           java -cp /tmp/pcc-tests gr.musicpanel.app.SplitLayoutTest
       - name: Build and lint both installation variants
