@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
  private ProjectBook book;
  private LinearLayout root,body;
  private TextView header;
- private boolean blocked,writeFailed;
+ private boolean blocked,writeFailed,showManagement;
  private String storedRaw="";
  private static final Object STORE_LOCK=new Object();
  private static final int EXPORT_BOOK=710;
@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
   }
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
   root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
-  add(root,text("MusicPanel · Τοπικός χώρος έργων",12,MUTED,false),2);
+  add(root,text("MusicPanel · Συνέχεια έργων",12,MUTED,false),2);
   body=column();add(root,body,4);setContentView(scroll);render();if(state==null)receiveShare(getIntent());
  }
  @Override protected void onResume(){super.onResume();if(body!=null&&!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}}
@@ -103,38 +103,47 @@ public final class MainActivity extends Activity {
  private void render(){
   boolean compact=isInMultiWindowMode();root.setPadding(dp(compact?8:16),dp(8),dp(compact?8:16),dp(12));header.setTextSize(compact?16:21);
   body.removeAllViews();
-  if(blocked){add(body,text("Η αποθήκευση δεν είναι διαθέσιμη. Οι νέες εγγραφές έχουν αποκλειστεί. Επανεκκίνησε την εφαρμογή.",15,TEXT,true),8);return;}
+  if(blocked){add(body,text("Η αποθήκευση δεν είναι διαθέσιμη. Επανεκκίνησε την εφαρμογή.",15,TEXT,true),8);return;}
   ProjectBook.Project p=book.active();
-  add(body,text("Έργα: "+book.projects.size(),13,MUTED,false),4);
-  if(p==null){button(body,"Δημιουργία πρώτου έργου",true,this::newProject);}
-  else{
-   button(body,"Ενεργό: "+p.name+" ▾",true,this::chooseProject);
-   LinearLayout c=card(body);add(c,text(p.phase,14,0xff93c5fd,true),0);
-   add(c,text(p.goal.isEmpty()?"Δεν έχει οριστεί στόχος":p.goal,14,TEXT,false),4);
-   String qa=p.history.isEmpty()?"NOT VERIFIED":p.history.get(p.history.size()-1).result;
-   add(c,text("QA (καταγεγραμμένο): "+qa+" · Κύκλοι: "+p.history.size(),12,MUTED,false),5);
-   add(c,text("Εργασίες: "+book.doneCount(p)+" / "+p.queue.size()+" ολοκληρωμένες",12,MUTED,false),5);
-   if(!p.queue.isEmpty()){ProjectBook.Task recommendation=book.recommended(p);add(c,text(recommendation==null?(book.allTasksDone(p)?"Όλες οι καταχωρισμένες εργασίες ολοκληρώθηκαν":"Δεν υπάρχουν διαθέσιμες εργασίες — έλεγξε τις εξαρτήσεις"):"Προτεινόμενη: "+recommendation.priority+" · "+recommendation.title,13,TEXT,false),4);}
-   add(c,text("Επόμενη ενέργεια",13,TEXT,true),8);
-   TextView next=text(p.next.isEmpty()?"Δεν έχει οριστεί":p.next,14,TEXT,false);next.setMaxLines(compact?4:8);add(c,next,3);
-   button(c,"Αντιγραφή επόμενου prompt",true,()->copy(p.next));
-   button(c,"Καταγραφή αποτελέσματος / QA",false,()->record(p));
-   add(c,text(book.currentChat(p).isEmpty()?"Συνομιλία: δεν έχει συνδεθεί":"Συνομιλία: συνδεδεμένη · ιστορικό "+p.chats.size(),12,MUTED,false),5);
-   button(c,book.currentChat(p).isEmpty()?"Σύνδεση συνομιλίας":"Άνοιγμα ενεργής συνομιλίας",false,()->{if(book.currentChat(p).isEmpty())linkDialog(p,"");else openChat(book.currentChat(p));});
-   button(body,"Συνομιλίες · μεταφορά έργου",false,()->chats(p));
-   button(body,"Ουρά εργασιών · προτεραιότητες",false,()->tasks(p));
-   button(body,"Προετοιμασία προσχεδίου prompt",false,()->draft(p));
-   button(body,"Στόχος · εργασίες · επόμενο βήμα",false,()->edit(p));
+  add(body,text("Ποιο έργο συνεχίζουμε;",14,TEXT,true),4);
+  for(ProjectBook.Project project:book.projects){
+   LinearLayout c=card(body);
+   boolean linked=!book.currentChat(project).isEmpty();
+   button(c,project.name,true,()->continueProject(project));
+   add(c,text(linked?"Άνοιγμα ενεργής συνομιλίας":"Πρώτη σύνδεση συνομιλίας",12,MUTED,false),3);
+  }
+  if(p!=null){
+   LinearLayout c=card(body);
+   add(c,text("Ενεργό: "+p.name,13,MUTED,true),0);
+   button(c,"Αντιγραφή εντολής συνέχειας",false,()->copy(continuation(p)));
+   button(c,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
+  }
+  button(body,showManagement?"Απόκρυψη διαχείρισης":"Ρυθμίσεις και ιστορικό",false,()->{showManagement=!showManagement;render();});
+  if(!showManagement)return;
+  if(p!=null){
+   button(body,"Επιλογή έργου χωρίς άνοιγμα",false,this::chooseProject);
+   button(body,"Συνομιλίες · ιστορικό συνδέσμων",false,()->chats(p));
+   button(body,"Στόχος · εκκρεμότητες · επόμενο βήμα",false,()->edit(p));
+   button(body,"Ουρά εργασιών",false,()->tasks(p));
+   button(body,"Καταγραφή αποτελέσματος / QA",false,()->record(p));
    button(body,"Ιστορικό κύκλων",false,()->history(p));
    button(body,"Αντιγραφή πλήρους σύνοψης",false,()->copy(book.brief(p)));
    button(body,"Κοινοποίηση σύνοψης",false,()->share(book.brief(p)));
    button(body,"Εξαγωγή ιστορικού",false,()->share(fullHistory(p)));
-   if(!p.repo.isEmpty())button(body,"Αποθετήριο / GitHub Actions",false,()->repository(p));
-   button(body,"+ Νέο έργο",false,this::newProject);
   }
+  button(body,"+ Νέο έργο",false,this::newProject);
   button(body,"Αντίγραφο ασφαλείας έργων",false,this::exportBook);
   button(body,"Διάταξη διαιρεμένης οθόνης",false,this::layoutHelp);
-  button(body,"Άνοιγμα Action Cards (δοκιμή)",false,this::openDemo);
+ }
+ private String continuation(ProjectBook.Project p){
+  return "Συνέχισε το έργο "+p.name+" από το τελευταίο πραγματικό checkpoint της παρούσας συνομιλίας. Διαχειρίσου εσύ τον σχεδιασμό, την υλοποίηση και το QA με τα διαθέσιμα εργαλεία. Στο τέλος δώσε μία συγκεκριμένη επόμενη ενέργεια ή ένα κουμπί συνέχειας για να το ενεργοποιήσω εγώ. Μην θεωρήσεις εκκρεμή ή ανεπιβεβαίωτη εργασία ολοκληρωμένη.";
+ }
+ private void continueProject(ProjectBook.Project p){
+  String expected=storedRaw,id=p.id;
+  if(!saveAt(expected,()->book.select(id)))return;
+  ProjectBook.Project selected=book.active();
+  String url=book.currentChat(selected);
+  if(url.isEmpty())linkDialog(selected,"",true);else openChat(url);
  }
  private LinearLayout dialogForm(){LinearLayout l=column();l.setPadding(dp(18),dp(8),dp(18),dp(8));return l;}
  private ScrollView wrap(LinearLayout l){ScrollView s=new ScrollView(this);s.addView(l);return s;}
@@ -182,13 +191,14 @@ public final class MainActivity extends Activity {
   }
   d.show();
  }
- private void linkDialog(ProjectBook.Project p,String incoming){
+ private void linkDialog(ProjectBook.Project p,String incoming){linkDialog(p,incoming,false);}
+ private void linkDialog(ProjectBook.Project p,String incoming,boolean openAfter){
   String expected=storedRaw;
   LinearLayout l=dialogForm();
   EditText url=field(l,"Ιδιωτική διεύθυνση chatgpt.com/c/…",incoming,false,500);
   add(l,text("Χρησιμοποίησε τη διεύθυνση από τον browser, όχι δημόσιο σύνδεσμο Share. Με την αποθήκευση η νέα συνομιλία γίνεται ενεργή.",13,MUTED,false),8);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Σύνδεση · "+p.name).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
-  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.linkChat(book.active(),val(url),System.currentTimeMillis());}))d.dismiss();}));d.show();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.linkChat(book.active(),val(url),System.currentTimeMillis());})){d.dismiss();if(openAfter)openChat(book.currentChat(book.active()));}}));d.show();
  }
  private void openChat(String input){
   try{String url=ProjectBook.chatUrl(input);startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(RuntimeException e){toast("Δεν ήταν δυνατό το άνοιγμα της συνομιλίας");}
