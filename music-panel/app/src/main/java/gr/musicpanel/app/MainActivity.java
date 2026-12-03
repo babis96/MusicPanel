@@ -41,7 +41,15 @@ public final class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   prefs=getSharedPreferences("project_control",MODE_PRIVATE);
-  reload();
+  synchronized(STORE_LOCK){
+   reload();
+   if(!blocked&&!book.seeded){
+    String before=storedRaw;
+    try{if(book.seedDefaults()){String after=book.encode();if(after.length()>6000000)throw new IllegalArgumentException("Όριο αποθήκευσης");
+      if(!prefs.edit().putString(KEY,after).commit()){writeFailed=true;throw new IllegalStateException("Αποτυχία εγγραφής");}storedRaw=after;}}
+    catch(RuntimeException e){book=ProjectBook.decode(before);blocked=true;}
+   }
+  }
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
   root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
   add(root,text("MusicPanel · Τοπικός χώρος έργων",12,MUTED,false),2);
@@ -63,9 +71,14 @@ public final class MainActivity extends Activity {
   if(incoming==null||incoming.trim().isEmpty()||incoming.length()>ProjectBook.MAX_TEXT){toast("Μη έγκυρο κείμενο ή υπέρβαση ορίου");return;}
   if(blocked||book.projects.isEmpty()){toast("Δημιούργησε πρώτα ένα έργο και κοινοποίησε ξανά");return;}
   String expected=storedRaw;
+  String sharedChat=null;try{sharedChat=ProjectBook.chatUrl(incoming);}catch(IllegalArgumentException ignored){}
+  final String chat=sharedChat;
   String[] names=new String[book.projects.size()],ids=new String[names.length];for(int i=0;i<names.length;i++){names[i]=book.projects.get(i).name;ids[i]=book.projects.get(i).id;}
-  new AlertDialog.Builder(this).setTitle("Εισαγωγή κειμένου — επίλεξε έργο").setItems(names,(d,i)->{
+  new AlertDialog.Builder(this).setTitle(chat==null?"Εισαγωγή κειμένου — επίλεξε έργο":"Σύνδεση ιδιωτικής συνομιλίας — επίλεξε έργο").setItems(names,(d,i)->{
    String id=ids[i];
+   if(chat!=null){
+    new AlertDialog.Builder(this).setTitle("Σύνδεση στο "+names[i]).setMessage("Ο σύνδεσμος θα γίνει ενεργός και ο προηγούμενος θα παραμείνει στο ιστορικό.").setNegativeButton("Άκυρο",null).setPositiveButton("Σύνδεση",(a,b)->saveAt(expected,()->{book.select(id);book.linkChat(book.active(),chat,System.currentTimeMillis());})).show();return;
+   }
    LinearLayout l=dialogForm();EditText preview=field(l,"Προεπισκόπηση (μη επαληθευμένο αποτέλεσμα)",incoming,true,ProjectBook.MAX_TEXT);
    AlertDialog confirm=new AlertDialog.Builder(this).setTitle("Αποθήκευση στο "+names[i]).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Καταγραφή",null).create();
    confirm.setOnShowListener(v->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(id);book.record(book.active(),"NOT VERIFIED",val(preview),System.currentTimeMillis());}))confirm.dismiss();}));confirm.show();
@@ -106,6 +119,9 @@ public final class MainActivity extends Activity {
    TextView next=text(p.next.isEmpty()?"Δεν έχει οριστεί":p.next,14,TEXT,false);next.setMaxLines(compact?4:8);add(c,next,3);
    button(c,"Αντιγραφή επόμενου prompt",true,()->copy(p.next));
    button(c,"Καταγραφή αποτελέσματος / QA",false,()->record(p));
+   add(c,text(book.currentChat(p).isEmpty()?"Συνομιλία: δεν έχει συνδεθεί":"Συνομιλία: συνδεδεμένη · ιστορικό "+p.chats.size(),12,MUTED,false),5);
+   button(c,book.currentChat(p).isEmpty()?"Σύνδεση συνομιλίας":"Άνοιγμα ενεργής συνομιλίας",false,()->{if(book.currentChat(p).isEmpty())linkDialog(p,"");else openChat(book.currentChat(p));});
+   button(body,"Συνομιλίες · μεταφορά έργου",false,()->chats(p));
    button(body,"Ουρά εργασιών · προτεραιότητες",false,()->tasks(p));
    button(body,"Προετοιμασία προσχεδίου prompt",false,()->draft(p));
    button(body,"Στόχος · εργασίες · επόμενο βήμα",false,()->edit(p));
@@ -151,6 +167,42 @@ public final class MainActivity extends Activity {
   Spinner phase=choice(l,"Φάση",ProjectBook.PHASES,p.phase);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Επεξεργασία έργου").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
   d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.edit(book.active(),val(name),val(goal),val(repo),val(tasks),val(next),(String)phase.getSelectedItem());}))d.dismiss();}));d.show();
+ }
+ private void chats(ProjectBook.Project p){
+  String expected=storedRaw;
+  LinearLayout l=dialogForm();
+  add(l,text("Η αλλαγή ενεργής συνομιλίας διατηρεί την προηγούμενη στο ιστορικό.",14,TEXT,false),0);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Συνομιλίες · "+p.name).setView(wrap(l)).setNegativeButton("Κλείσιμο",null).create();
+  button(l,"Σύνδεση υπάρχουσας / νέας συνομιλίας",true,()->{d.dismiss();linkDialog(p,"");});
+  button(l,"Προετοιμασία μεταφοράς σε νέα συνομιλία",false,()->{d.dismiss();handoffDialog(p);});
+  for(int i=p.chats.size()-1;i>=0;i--){
+   ProjectBook.ChatLink c=p.chats.get(i);
+   String label=(i==p.chats.size()-1?"Ενεργή":"Αρχειοθετημένη")+" · "+DateFormat.getDateTimeInstance().format(new Date(c.time));
+   button(l,label,false,()->openChat(c.url));
+  }
+  d.show();
+ }
+ private void linkDialog(ProjectBook.Project p,String incoming){
+  String expected=storedRaw;
+  LinearLayout l=dialogForm();
+  EditText url=field(l,"Ιδιωτική διεύθυνση chatgpt.com/c/…",incoming,false,500);
+  add(l,text("Χρησιμοποίησε τη διεύθυνση από τον browser, όχι δημόσιο σύνδεσμο Share. Με την αποθήκευση η νέα συνομιλία γίνεται ενεργή.",13,MUTED,false),8);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Σύνδεση · "+p.name).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.linkChat(book.active(),val(url),System.currentTimeMillis());}))d.dismiss();}));d.show();
+ }
+ private void openChat(String input){
+  try{String url=ProjectBook.chatUrl(input);startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(RuntimeException e){toast("Δεν ήταν δυνατό το άνοιγμα της συνομιλίας");}
+ }
+ private void handoffDialog(ProjectBook.Project p){
+  LinearLayout l=dialogForm();
+  add(l,text("Αν η συνομιλία έφτασε στο όριό της, αντέγραψε τη σύνοψη, άνοιξε εσύ νέα συνομιλία, επικόλλησε και στείλε την. Σύνδεσε μετά τη νέα ιδιωτική διεύθυνση. Η παλιά διατηρείται μέχρι τότε.",14,TEXT,false),0);
+  String handoff=book.handoff(p);
+  add(l,text("Η σύνοψη περιλαμβάνει τους στόχους, τις εργασίες και το τελευταίο καταγεγραμμένο QA. Δεν αποτελεί πλήρες ιστορικό ChatGPT.",13,MUTED,false),8);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Μεταφορά έργου").setView(wrap(l)).setNegativeButton("Κλείσιμο",null).create();
+  button(l,"Αντιγραφή σύνοψης μεταφοράς",true,()->copy(handoff));
+  button(l,"Άνοιγμα ChatGPT",false,()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}});
+  button(l,"Σύνδεση νέας συνομιλίας",false,()->{d.dismiss();linkDialog(p,"");});
+  d.show();
  }
  private void tasks(ProjectBook.Project p){
   String expected=storedRaw;
@@ -199,7 +251,7 @@ public final class MainActivity extends Activity {
  private void share(String value){if(value.length()>180000){toast("Μεγάλο ιστορικό — χρησιμοποίησε αντιγραφή ανά τμήμα");return;}Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value);try{startActivity(Intent.createChooser(i,"Κοινοποίηση από MusicPanel"));}catch(RuntimeException e){toast("Η κοινοποίηση απέτυχε");}}
  private void repository(ProjectBook.Project p){if(!p.repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){toast("Χρησιμοποίησε owner/repo");return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+p.repo+"/actions")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}}
  private void exportBook(){
-  new AlertDialog.Builder(this).setTitle("Αντίγραφο ασφαλείας").setMessage("Εξάγει τα έργα, τις εργασίες και το ιστορικό σε αναγνώσιμο αρχείο κειμένου χωρίς κρυπτογράφηση. Διάλεξε ασφαλή θέση. Η επαναφορά από το αρχείο δεν υποστηρίζεται ακόμη.").setNegativeButton("Άκυρο",null).setPositiveButton("Επιλογή αρχείου",(d,i)->{
+  new AlertDialog.Builder(this).setTitle("Αντίγραφο ασφαλείας").setMessage("Εξάγει τα έργα, τις εργασίες, τους ιδιωτικούς συνδέσμους συνομιλιών και το ιστορικό σε αναγνώσιμο αρχείο κειμένου χωρίς κρυπτογράφηση. Διάλεξε ασφαλή θέση. Η επαναφορά από το αρχείο δεν υποστηρίζεται ακόμη.").setNegativeButton("Άκυρο",null).setPositiveButton("Επιλογή αρχείου",(d,i)->{
    Intent target=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"MusicPanel-projects.properties");
    try{startActivityForResult(target,EXPORT_BOOK);}catch(RuntimeException e){toast("Δεν είναι διαθέσιμη η επιλογή αρχείου");}
   }).show();

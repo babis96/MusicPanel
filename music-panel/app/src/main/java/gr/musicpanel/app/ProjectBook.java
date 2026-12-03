@@ -29,14 +29,14 @@ final class ProjectBook {
  boolean seeded;
  boolean seedDefaults(){
   if(seeded)return false;
-  String old=selected;
+  String old=selected;int oldCount=projects.size();
   seed("Bologna Spesa","babis96/BolognaSpesa","Εφαρμογή σύγκρισης τιμών και προσφορών σούπερ μάρκετ. Ελληνικό UI και λίστες αγορών, φθηνότερο κατάστημα και συνδυασμός καταστημάτων.","Έλεγχος τελευταίου πραγματικού build και κατάστασης συλλογής. Καταγραφή επιβεβαιωμένων δεδομένων ανά κατάστημα. Καμία πληρωμή.","Έλεγξε το τελευταίο checkpoint του Bologna Spesa στο GitHub, πιστοποίησε τα δεδομένα και συνέχισε την υψηλότερη εκκρεμότητα.",new String[]{"Έλεγχος συλλογής ανά κατάστημα","Έλεγχος σύγκρισης και κατανομής λίστας","Πιστοποίηση Android έκδοσης"});
   seed("MusicPanel — Project Control Center","babis96/MusicPanel","Τοπική διαχείριση έργων, εργασιών, ιστορικού και QA. Η συνέχεια στο ChatGPT παραμένει χειροκίνητη.","Σύνδεση συνομιλιών, έλεγχος αποθήκευσης, επαναφορά αντιγράφων, παρακολούθηση GitHub.","Έλεγξε το τελευταίο build του Project Control Center, συνέχισε την επόμενη διαθέσιμη εργασία και κατέγραψε QA.",new String[]{"Πιστοποίηση μητρώου συνομιλιών","Επαναφορά αντιγράφων ασφαλείας","Παρακολούθηση GitHub builds"});
   if(!old.isEmpty())selected=old;
   else if(!projects.isEmpty())selected=projects.get(0).id;
   // Leave marker unset if insufficient room, so a later valid migration can retry.
   seeded=hasSeed("Bologna Spesa","babis96/BolognaSpesa")&&hasSeed("MusicPanel — Project Control Center","babis96/MusicPanel");
-  return true;
+  return seeded||projects.size()!=oldCount;
  }
  private boolean hasSeed(String name,String repo){
   for(Project p:projects)if(p.repo.equalsIgnoreCase(repo)||p.name.equalsIgnoreCase(name)||(repo.equals("babis96/MusicPanel")&&p.name.equalsIgnoreCase("MusicPanel")))return true;
