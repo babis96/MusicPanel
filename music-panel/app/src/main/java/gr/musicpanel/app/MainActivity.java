@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
  private TextView status, description, title;
  private Button primary;
  private LinearLayout root, card;
- private static final String MUSIC_PACKAGE="com.mymusicapp";
+ private static final String MUSIC_PACKAGE="gr.actioncarddemo.app";
  private static final int BACKGROUND=0xff111827, PANEL=0xff1f2937, TEXT=0xfff3f4f6, MUTED=0xffb6c2d2;
  private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
  private GradientDrawable rounded(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));return d;}
