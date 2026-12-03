@@ -27,6 +27,14 @@ public final class ProjectBookTest {
   check(restored.allTasksDone(a2));check(restored.recommended(a2)==null);
   ProjectBook round=ProjectBook.decode(restored.encode());check(round.doneCount(round.active())==2);check(round.active().queue.get(0).id.equals(low.id));
   check(ProjectBook.decode(b.encode().replaceAll("(?m)^p\\.[0-9]+\\.queue=0\\r?\\n","")).projects.size()==2);
-  System.out.println("PASS: isolation, round trip, QA gate, task queue, priorities, legacy data");
+  ProjectBook seeded=new ProjectBook();check(seeded.seedDefaults());check(seeded.projects.size()==2);check(!seeded.seedDefaults());
+  ProjectBook.Project first=seeded.active();check(first.name.equals("Bologna Spesa"));check(first.queue.size()==3);
+  String c1="https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc",c2="https://chatgpt.com/c/22345678-1234-1234-1234-123456789abc";
+  seeded.linkChat(first,c1,1);seeded.linkChat(first,c1+"/",2);check(first.chats.size()==1);
+  seeded.linkChat(first,c2,3);check(first.chats.size()==2);check(seeded.currentChat(first).equals(c2));
+  reject(()->seeded.linkChat(seeded.projects.get(1),c1,4));reject(()->seeded.linkChat(first,"https://chatgpt.com/share/example",4));reject(()->seeded.linkChat(first,"https://chatgpt.com.evil.test/c/12345678-1234-1234-1234-123456789abc",4));
+  ProjectBook reload=ProjectBook.decode(seeded.encode());check(reload.seeded&&reload.active().chats.size()==2);check(reload.handoff(reload.active()).contains("Bologna Spesa"));check(!reload.handoff(reload.active()).contains(c1));
+  ProjectBook existing=new ProjectBook();ProjectBook.Project custom=existing.add("Bologna Spesa");custom.goal="keep me";existing.seedDefaults();check(existing.projects.size()==2&&existing.active().goal.equals("keep me"));
+  System.out.println("PASS: project records, tasks, seed migration and private chat registry");
  }
 }

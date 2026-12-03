@@ -6,7 +6,50 @@ import java.io.*;
 final class ProjectBook {
  static final int MAX_PROJECTS=40, MAX_HISTORY=100, MAX_TEXT=12000;
  static final String[] PHASES={"Σχεδιασμός","Υλοποίηση","QA","Εκκρεμότητα","Ολοκληρώθηκε"};
- static final int MAX_TASKS=60;
+ static final int MAX_TASKS=60, MAX_CHATS=40;
+ static final class ChatLink {
+  final String url; final long time;
+  ChatLink(String url,long time){this.url=url;this.time=time;}
+ }
+ static String chatUrl(String input){
+  String s=clean(input,500);
+  // Only private conversation routes, not public share links or external domains.
+  if(!s.matches("https://chatgpt\\.com/(?:g/g-[A-Za-z0-9_-]+/)?c/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/?"))throw new IllegalArgumentException("Χρειάζεται ιδιωτικός σύνδεσμος συνομιλίας chatgpt.com/c/...");
+  return s.endsWith("/")?s.substring(0,s.length()-1):s;
+ }
+ static String chatId(String url){return url.substring(url.lastIndexOf('/')+1).toLowerCase(Locale.ROOT);}
+ String currentChat(Project p){return p.chats.isEmpty()?"":p.chats.get(p.chats.size()-1).url;}
+ void linkChat(Project p,String input,long time){
+  String url=chatUrl(input),id=chatId(url);
+  if(!currentChat(p).isEmpty()&&chatId(currentChat(p)).equals(id))return;
+  for(Project other:projects)for(ChatLink c:other.chats)if(chatId(c.url).equals(id))throw new IllegalArgumentException("Η συνομιλία υπάρχει ήδη στο μητρώο");
+  if(p.chats.size()>=MAX_CHATS)throw new IllegalArgumentException("Όριο ιστορικού συνομιλιών");
+  p.chats.add(new ChatLink(url,time));
+ }
+ boolean seeded;
+ boolean seedDefaults(){
+  if(seeded)return false;
+  String old=selected;
+  seed("Bologna Spesa","babis96/BolognaSpesa","Εφαρμογή σύγκρισης τιμών και προσφορών σούπερ μάρκετ. Ελληνικό UI και λίστες αγορών, φθηνότερο κατάστημα και συνδυασμός καταστημάτων.","Έλεγχος τελευταίου πραγματικού build και κατάστασης συλλογής. Καταγραφή επιβεβαιωμένων δεδομένων ανά κατάστημα. Καμία πληρωμή.","Έλεγξε το τελευταίο checkpoint του Bologna Spesa στο GitHub, πιστοποίησε τα δεδομένα και συνέχισε την υψηλότερη εκκρεμότητα.",new String[]{"Έλεγχος συλλογής ανά κατάστημα","Έλεγχος σύγκρισης και κατανομής λίστας","Πιστοποίηση Android έκδοσης"});
+  seed("MusicPanel — Project Control Center","babis96/MusicPanel","Τοπική διαχείριση έργων, εργασιών, ιστορικού και QA. Η συνέχεια στο ChatGPT παραμένει χειροκίνητη.","Σύνδεση συνομιλιών, έλεγχος αποθήκευσης, επαναφορά αντιγράφων, παρακολούθηση GitHub.","Έλεγξε το τελευταίο build του Project Control Center, συνέχισε την επόμενη διαθέσιμη εργασία και κατέγραψε QA.",new String[]{"Πιστοποίηση μητρώου συνομιλιών","Επαναφορά αντιγράφων ασφαλείας","Παρακολούθηση GitHub builds"});
+  if(!old.isEmpty())selected=old;
+  else if(!projects.isEmpty())selected=projects.get(0).id;
+  // Leave marker unset if insufficient room, so a later valid migration can retry.
+  seeded=hasSeed("Bologna Spesa","babis96/BolognaSpesa")&&hasSeed("MusicPanel — Project Control Center","babis96/MusicPanel");
+  return true;
+ }
+ private boolean hasSeed(String name,String repo){
+  for(Project p:projects)if(p.repo.equalsIgnoreCase(repo)||p.name.equalsIgnoreCase(name)||(repo.equals("babis96/MusicPanel")&&p.name.equalsIgnoreCase("MusicPanel")))return true;
+  return false;
+ }
+ private void seed(String name,String repo,String goal,String scope,String next,String[] tasks){
+  if(hasSeed(name,repo)||projects.size()>=MAX_PROJECTS)return;
+  Project p=add(name);p.goal=goal;p.repo=repo;p.tasks=scope;p.next=next;p.phase=PHASES[1];
+  for(int i=0;i<tasks.length;i++)putTask(p,null,tasks[i],i==0?"P1":"P2",TASK_STATES[0],"");
+ }
+ String handoff(Project p){
+  return "Μεταφορά έργου σε νέα συνομιλία — συνέχισε μόνο από τα τεκμηριωμένα στοιχεία.\n"+brief(p)+"\nΕπιβεβαίωσε το πραγματικό checkpoint του αποθετηρίου πριν από αλλαγές. Μην θεωρήσεις τις καταγραφές ανεξάρτητη πιστοποίηση.";
+ }
  static final String[] PRIORITIES={"P1","P2","P3"}, TASK_STATES={"Εκκρεμεί","Σε εξέλιξη","Μπλοκαρισμένη","Ολοκληρώθηκε"};
  static final class Task {
   final String id; String title,priority,state,note;
@@ -21,6 +64,7 @@ final class ProjectBook {
   final String id; String name,goal="",repo="",next="",tasks="",phase=PHASES[0];
   final ArrayList<Entry> history=new ArrayList<>();
   final ArrayList<Task> queue=new ArrayList<>();
+  final ArrayList<ChatLink> chats=new ArrayList<>();
   Project(String id,String name){this.id=id;this.name=name;}
  }
  final ArrayList<Project> projects=new ArrayList<>();
@@ -71,10 +115,12 @@ final class ProjectBook {
   if(!"PASS".equals(result)&&PHASES[4].equals(p.phase))p.phase=PHASES[2];
  }
  String encode(){
-  Properties a=new Properties();a.setProperty("version","1");a.setProperty("selected",selected);a.setProperty("count",""+projects.size());
+  Properties a=new Properties();a.setProperty("version","1");a.setProperty("seeded",Boolean.toString(seeded));a.setProperty("selected",selected);a.setProperty("count",""+projects.size());
   for(int i=0;i<projects.size();i++){Project p=projects.get(i);String k="p."+i+".";
    String[] names={"id","name","goal","repo","tasks","next","phase"};String[] vals={p.id,p.name,p.goal,p.repo,p.tasks,p.next,p.phase};
    for(int j=0;j<names.length;j++)a.setProperty(k+names[j],vals[j]);
+   a.setProperty(k+"chats",""+p.chats.size());
+   for(int j=0;j<p.chats.size();j++){ChatLink c=p.chats.get(j);String q=k+"c."+j+".";a.setProperty(q+"url",c.url);a.setProperty(q+"time",""+c.time);}
    a.setProperty(k+"queue",""+p.queue.size());
    for(int j=0;j<p.queue.size();j++){Task t=p.queue.get(j);String q=k+"q."+j+".";a.setProperty(q+"id",t.id);a.setProperty(q+"title",t.title);a.setProperty(q+"priority",t.priority);a.setProperty(q+"state",t.state);a.setProperty(q+"note",t.note);}
    a.setProperty(k+"history",""+p.history.size());
@@ -89,7 +135,8 @@ final class ProjectBook {
   if(raw.length()>6000000)throw new IllegalArgumentException("Storage limit");
   Properties a=new Properties();try{a.load(new StringReader(raw));}catch(IOException e){throw new IllegalArgumentException(e);}
   if(!"1".equals(req(a,"version",4)))throw new IllegalArgumentException("Unsupported schema");
-  HashSet<String> ids=new HashSet<>();
+  b.seeded="true".equals(a.getProperty("seeded","false"));
+  HashSet<String> ids=new HashSet<>(),chatIds=new HashSet<>();
   int n=count(a,"count",MAX_PROJECTS);
   for(int i=0;i<n;i++){String k="p."+i+".";String id=req(a,k+"id",36),name=req(a,k+"name",120);UUID.fromString(id);if(!ids.add(id)||name.trim().isEmpty())throw new IllegalArgumentException("Invalid project");
    Project p=new Project(id,name);p.goal=req(a,k+"goal",MAX_TEXT);p.repo=req(a,k+"repo",200);p.tasks=req(a,k+"tasks",MAX_TEXT);p.next=req(a,k+"next",MAX_TEXT);p.phase=req(a,k+"phase",80);if(!member(PHASES,p.phase))throw new IllegalArgumentException("Invalid phase");
@@ -99,6 +146,8 @@ final class ProjectBook {
    for(int j=0;j<qn;j++){String q=k+"q."+j+".";String tid=req(a,q+"id",36),title=req(a,q+"title",160),priority=req(a,q+"priority",8),state=req(a,q+"state",80),note=req(a,q+"note",1000);UUID.fromString(tid);
     if(!taskIds.add(tid)||title.trim().isEmpty()||!member(PRIORITIES,priority)||!member(TASK_STATES,state)||((TASK_STATES[2].equals(state)||TASK_STATES[3].equals(state))&&note.trim().isEmpty()))throw new IllegalArgumentException("Invalid task");
     p.queue.add(new Task(tid,title,priority,state,note));}
+   int cn=a.containsKey(k+"chats")?count(a,k+"chats",MAX_CHATS):0;
+   for(int j=0;j<cn;j++){String q=k+"c."+j+".";String url=chatUrl(req(a,q+"url",500));if(!chatIds.add(chatId(url)))throw new IllegalArgumentException("Duplicate chat");p.chats.add(new ChatLink(url,Long.parseLong(req(a,q+"time",24))));}
    b.projects.add(p);
   }
   b.selected=req(a,"selected",36);if((n>0&&b.active()==null)||(n==0&&!b.selected.isEmpty()))throw new IllegalArgumentException("Invalid selection");return b;
