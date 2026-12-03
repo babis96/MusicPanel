@@ -103,6 +103,14 @@ final class ProjectBook {
   }
   b.selected=req(a,"selected",36);if((n>0&&b.active()==null)||(n==0&&!b.selected.isEmpty()))throw new IllegalArgumentException("Invalid selection");return b;
  }
+ String draft(Project p){
+  Task t=recommended(p);
+  String action=t==null?(p.queue.isEmpty()?p.next:allTasksDone(p)?"Αξιολόγησε τα καταγεγραμμένα αποτελέσματα QA.":"Επανεξέτασε τις μπλοκαρισμένες εργασίες και τις εξαρτήσεις τους."):t.title+(t.note.isEmpty()?"":" — "+t.note);
+  String goal=p.goal.length()>4000?p.goal.substring(0,4000)+" [σύνοψη πεδίου — ανατρέξε στο πλήρες έργο]":p.goal;
+  String scope=p.tasks.length()>2000?p.tasks.substring(0,2000)+" [μερική προβολή]":p.tasks;
+  if(action.length()>3500)action=action.substring(0,3500)+" [μερική προβολή]";
+  return "Έργο: "+p.name+"\nΣτόχος: "+goal+"\nΑποθετήριο: "+p.repo+"\nΦάση: "+p.phase+"\nΕκκρεμότητες: "+scope+"\nΕπιλεγμένη εργασία: "+(action.trim().isEmpty()?"Ορισμός επόμενης εργασίας":action)+"\nΖητούμενο: αξιολόγησε την επιλεγμένη εργασία με τα πραγματικά διαθέσιμα στοιχεία. Κατάγραψε παραδοτέο, ελέγχους, εκκρεμότητες και επόμενη προτεινόμενη ενέργεια. Μην χαρακτηρίσεις ανεπιβεβαίωτη εργασία ολοκληρωμένη.";
+ }
  String brief(Project p){
   return "Έργο: "+p.name+"\nΣτόχος: "+p.goal+"\nΑποθετήριο: "+p.repo+"\nΦάση: "+p.phase+"\nΕκκρεμότητες:\n"+p.tasks+"\nΟυρά εργασιών:\n"+taskSummary(p)+"\nΤελευταίο καταγεγραμμένο QA: "+(p.history.isEmpty()?"NOT VERIFIED":p.history.get(p.history.size()-1).result+" — "+p.history.get(p.history.size()-1).note)+"\nΕπόμενη ενέργεια:\n"+p.next;
  }

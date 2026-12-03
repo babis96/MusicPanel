@@ -15,7 +15,7 @@ public final class ProjectBookTest {
   reject(()->restored.add(" "));reject(()->restored.select("missing"));
   ProjectBook.Task low=restored.putTask(a2,null,"Later","P3",ProjectBook.TASK_STATES[0],"");
   ProjectBook.Task high=restored.putTask(a2,null,"First","P1",ProjectBook.TASK_STATES[0],"");
-  check(restored.recommended(a2)==high);check(restored.doneCount(a2)==0);
+  check(restored.recommended(a2)==high);check(restored.doneCount(a2)==0);check(restored.draft(a2).contains("Επιλεγμένη εργασία: First"));
   reject(()->restored.putTask(a2,high.id,high.title,"P1",ProjectBook.TASK_STATES[3],""));
   restored.putTask(a2,high.id,high.title,"P1",ProjectBook.TASK_STATES[2],"Dependency");
   check(restored.recommended(a2)==low);

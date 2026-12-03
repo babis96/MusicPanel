@@ -79,10 +79,14 @@ public final class MainActivity extends Activity {
    add(c,text(p.goal.isEmpty()?"Δεν έχει οριστεί στόχος":p.goal,14,TEXT,false),4);
    String qa=p.history.isEmpty()?"NOT VERIFIED":p.history.get(p.history.size()-1).result;
    add(c,text("QA (καταγεγραμμένο): "+qa+" · Κύκλοι: "+p.history.size(),12,MUTED,false),5);
+   add(c,text("Εργασίες: "+book.doneCount(p)+" / "+p.queue.size()+" ολοκληρωμένες",12,MUTED,false),5);
+   if(!p.queue.isEmpty()){ProjectBook.Task recommendation=book.recommended(p);add(c,text(recommendation==null?(book.allTasksDone(p)?"Όλες οι καταχωρισμένες εργασίες ολοκληρώθηκαν":"Δεν υπάρχουν διαθέσιμες εργασίες — έλεγξε τις εξαρτήσεις"):"Προτεινόμενη: "+recommendation.priority+" · "+recommendation.title,13,TEXT,false),4);}
    add(c,text("Επόμενη ενέργεια",13,TEXT,true),8);
    TextView next=text(p.next.isEmpty()?"Δεν έχει οριστεί":p.next,14,TEXT,false);next.setMaxLines(compact?4:8);add(c,next,3);
    button(c,"Αντιγραφή επόμενου prompt",true,()->copy(p.next));
    button(c,"Καταγραφή αποτελέσματος / QA",false,()->record(p));
+   button(body,"Ουρά εργασιών · προτεραιότητες",false,()->tasks(p));
+   button(body,"Προετοιμασία προσχεδίου prompt",false,()->draft(p));
    button(body,"Στόχος · εργασίες · επόμενο βήμα",false,()->edit(p));
    button(body,"Ιστορικό κύκλων",false,()->history(p));
    button(body,"Αντιγραφή πλήρους σύνοψης",false,()->copy(book.brief(p)));
@@ -122,6 +126,29 @@ public final class MainActivity extends Activity {
   Spinner phase=choice(l,"Φάση",ProjectBook.PHASES,p.phase);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Επεξεργασία έργου").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
   d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->book.edit(book.active(),val(name),val(goal),val(repo),val(tasks),val(next),(String)phase.getSelectedItem())))d.dismiss();}));d.show();
+ }
+ private void tasks(ProjectBook.Project p){
+  java.util.ArrayList<ProjectBook.Task> rows=book.ordered(p);
+  String[] names=new String[rows.size()+1];names[0]="+ Νέα εργασία";
+  for(int i=0;i<rows.size();i++){ProjectBook.Task t=rows.get(i);names[i+1]=t.priority+" · "+t.state+"\n"+t.title;}
+  new AlertDialog.Builder(this).setTitle("Εργασίες · "+p.name).setItems(names,(d,i)->taskEditor(p,i==0?null:rows.get(i-1))).setNegativeButton("Κλείσιμο",null).show();
+ }
+ private void taskEditor(ProjectBook.Project p,ProjectBook.Task t){
+  LinearLayout l=dialogForm();EditText name=field(l,"Εργασία",t==null?"":t.title,false,160);
+  Spinner priority=choice(l,"Προτεραιότητα",ProjectBook.PRIORITIES,t==null?"P2":t.priority);
+  Spinner state=choice(l,"Κατάσταση",ProjectBook.TASK_STATES,t==null?ProjectBook.TASK_STATES[0]:t.state);
+  EditText note=field(l,"Σημείωση / τεκμηρίωση",t==null?"":t.note,true,1000);
+  String id=t==null?null:t.id;
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Εργασία · "+p.name).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{book.select(p.id);book.putTask(book.active(),id,val(name),(String)priority.getSelectedItem(),(String)state.getSelectedItem(),val(note));}))d.dismiss();}));d.show();
+ }
+ private void draft(ProjectBook.Project p){
+  LinearLayout l=dialogForm();EditText preview=field(l,"Επεξεργάσιμο προσχέδιο · δεν αποστέλλεται αυτόματα",book.draft(p),true,ProjectBook.MAX_TEXT);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Προετοιμασία prompt").setView(wrap(l)).setNegativeButton("Άκυρο",null).setNeutralButton("Αντιγραφή",null).setPositiveButton("Αποθήκευση",null).create();
+  d.setOnShowListener(v->{
+   d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(x->copy(val(preview)));
+   d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{book.select(p.id);book.active().next=ProjectBook.clean(val(preview),ProjectBook.MAX_TEXT);}))d.dismiss();});
+  });d.show();
  }
  private void record(ProjectBook.Project p){
   LinearLayout l=dialogForm();Spinner result=choice(l,"Αποτέλεσμα (δική σου καταγραφή)",ProjectBook.RESULTS,"NOT VERIFIED");
