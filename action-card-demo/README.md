@@ -12,3 +12,6 @@ Manually started finite offline sample responses with progressive text rendering
 
 ## 1.4
 Finite 15-part local presentation, no tap counters. Each part uses distinct sample text and action label, bounded rendering duration, and optional explicit local presentation pause. A manual press on the available action advances once; early presses cannot advance. Stop allows the interrupted part to be restarted. Completion is terminal until a new manual start. No external integration or automated input.
+
+## 1.5
+Keep all completed offline presentation blocks in chronological order, append the current block, and restore the transcript on Activity recreation from the finite sample list. Only the current action advances on a manual press; earlier actions are disabled. Retry replaces only the interrupted block. Reduced text sizes, card padding and composer spacing for readability. Scroll follows new content near the bottom while permitting review of earlier blocks. All content and controls remain local.
