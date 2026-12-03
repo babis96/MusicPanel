@@ -14,21 +14,24 @@ final class SplitLayout {
   int pct=(int)Math.round(hr*100);
   // Task bounds should share the maximum metrics coordinate space. Reject ambiguous placement.
   long top=(long)y-fy,bottom=(long)fy+fh-y-h;
-  if(top<0||bottom<0||Math.abs((long)x-fx)>fw*.12)return new SplitLayout(State.UNKNOWN,pct);
+  if(top<0||bottom<0||Math.abs((long)x-fx)>fw*.12||(long)x+w>(long)fx+fw)return new SplitLayout(State.UNKNOWN,-1);
   if(top<=fh*.12&&bottom>fh*.20)return new SplitLayout(State.TOP,pct);
-  if(bottom>fh*.12||top<fh*.20)return new SplitLayout(State.UNKNOWN,pct);
+  if(bottom>fh*.12||top<fh*.20)return new SplitLayout(State.UNKNOWN,-1);
   if(hr<.28)return new SplitLayout(State.SMALL,pct);
   if(hr>.38)return new SplitLayout(State.LARGE,pct);
   return new SplitLayout(State.READY,pct);
  }
  String key(){return state.name()+":"+percent;}
+ boolean verticalRatio(){return state==State.TOP||state==State.SMALL||state==State.LARGE||state==State.READY;}
+ static boolean twoColumns(int widthDp,float fontScale){return widthDp>=320&&fontScale<=1.2f&&fontScale>0;}
+ String caption(){return verticalRatio()?"Panel "+percent+"% · στόχος 33%":"Στόχος: ChatGPT επάνω, panel κάτω (33%)";}
  String message(){
   switch(state){
    case FULL:return "Άνοιξε το έργο σε διαιρεμένη οθόνη.";
    case TOP:return "Το panel φαίνεται επάνω. Βάλε το ChatGPT επάνω και το MusicPanel κάτω.";
    case SIDE:return "Η διάταξη είναι δίπλα-δίπλα. Χρησιμοποίησε κατακόρυφη οθόνη.";
-   case SMALL:return "Μετακίνησε τον διαχωριστή λίγο προς τα επάνω.";
-   case LARGE:return "Μετακίνησε τον διαχωριστή λίγο προς τα κάτω.";
+   case SMALL:return "↑ Σύρε τον διαχωριστή προς τα επάνω." ;
+   case LARGE:return "↓ Σύρε τον διαχωριστή προς τα κάτω." ;
    case READY:return "Διάταξη panel εντός στόχου";
    default:return "Δεν επιβεβαιώθηκε η διάταξη. Έλεγξε τη διαιρεμένη οθόνη.";
   }

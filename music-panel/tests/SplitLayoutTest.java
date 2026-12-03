@@ -18,6 +18,11 @@ public final class SplitLayoutTest {
   check(SplitLayout.measure(false,0,0,1080,2400,0,0,1080,2400).state==SplitLayout.State.FULL);
   check(SplitLayout.measure(true,0,1630,1080,800,0,30,1080,2400).percent==33);
   check(m(1600,800).key().equals("READY:33"));
-  System.out.println("PASS: 15 split geometry, bounds, orientation and threshold checks");
+  check(!m(600,800).verticalRatio());check(m(600,800).percent==-1);
+  check(m(1600,800).verticalRatio());check(m(1600,800).caption().contains("33%"));
+  check(!SplitLayout.measure(true,1600,0,800,1080,0,0,2400,1080).verticalRatio());
+  check(SplitLayout.measure(true,40,1600,1080,800,0,0,1080,2400).state==SplitLayout.State.UNKNOWN);
+  check(SplitLayout.twoColumns(320,1f));check(!SplitLayout.twoColumns(319,1f));check(!SplitLayout.twoColumns(360,1.3f));check(!SplitLayout.twoColumns(360,0f));
+  System.out.println("PASS: 25 split geometry, honest ratio captions and adaptive column checks");
  }
 }

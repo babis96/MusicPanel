@@ -25,7 +25,8 @@ public final class MainActivity extends Activity {
  private SharedPreferences prefs;
  private ProjectBook book;
  private LinearLayout root,body;
- private TextView header,subtitle;
+ private TextView header,subtitle,ratioCaption;
+ private ProgressBar ratioBar;
  private ScrollView viewport;
  private String layoutKey="";
  private boolean layoutQueued;
@@ -39,7 +40,21 @@ public final class MainActivity extends Activity {
  private void add(LinearLayout parent,View v,int gap){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(gap);parent.addView(v,lp);}
  private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
  private LinearLayout card(LinearLayout parent){LinearLayout l=column();l.setBackground(shape(PANEL));l.setPadding(dp(10),dp(10),dp(10),dp(10));add(parent,l,8);return l;}
- private void button(LinearLayout parent,String label,boolean primary,Runnable action){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(Color.WHITE);b.setTextSize(14);b.setMinHeight(dp(44));b.setMinimumHeight(dp(44));b.setPadding(dp(8),dp(4),dp(8),dp(4));b.setBackground(shape(primary?BLUE:0xff374151));add(parent,b,6);b.setOnClickListener(v->action.run());}
+ private Button makeButton(String label,boolean primary,Runnable action){
+  Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(Color.WHITE);b.setTextSize(14);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(8),dp(5),dp(8),dp(5));b.setBackground(shape(primary?BLUE:0xff374151));b.setOnClickListener(v->action.run());return b;
+ }
+ private void button(LinearLayout parent,String label,boolean primary,Runnable action){add(parent,makeButton(label,primary,action),6);}
+ private boolean twoColumns(){
+  Configuration c=getResources().getConfiguration();
+  return SplitLayout.twoColumns(c.screenWidthDp,c.fontScale);
+ }
+ private void pair(String a,boolean primary,Runnable first,String b,boolean secondPrimary,Runnable second){
+  if(!twoColumns()){button(body,a,primary,first);button(body,b,secondPrimary,second);return;}
+  LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+  Button left=makeButton(a,primary,first),right=makeButton(b,secondPrimary,second);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1f);lp.rightMargin=dp(4);
+  row.addView(left,lp);row.addView(right,new LinearLayout.LayoutParams(0,-1,1f));add(body,row,6);
+ }
  private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
  @Override public void onCreate(Bundle state){
   super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
@@ -117,20 +132,44 @@ public final class MainActivity extends Activity {
  private void scheduleLayoutCheck(){
   if(viewport==null||layoutQueued)return;
   layoutQueued=true;
-  viewport.post(()->{layoutQueued=false;if(!isDestroyed()&&!isFinishing()&&!windowLayout().key().equals(layoutKey))render();});
+  viewport.post(()->{
+   layoutQueued=false;if(isDestroyed()||isFinishing())return;
+   SplitLayout current=windowLayout();
+   if(!renderKey(current).equals(layoutKey))render();
+   else updateRatio(current);
+  });
+ }
+ private String renderKey(SplitLayout layout){return layout.state.name()+":"+twoColumns()+":"+getResources().getConfiguration().fontScale;}
+ private void updateRatio(SplitLayout layout){
+  if(ratioCaption!=null)ratioCaption.setText(layout.state==SplitLayout.State.READY?"Panel "+layout.percent+"% · διάταξη εντός στόχου":layout.caption());
+  if(ratioBar!=null&&layout.verticalRatio()){
+   ratioBar.setProgress(layout.percent);ratioBar.setContentDescription(layout.caption());
+  }
  }
  private void ratioCoach(SplitLayout layout){
-  LinearLayout c=card(body);
-  String pct=layout.percent<0?"—":layout.percent+"%";
-  add(c,text("MusicPanel "+pct+" · στόχος 33%",15,TEXT,true),0);
-  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-  bar.setMax(100);bar.setProgress(Math.max(0,layout.percent));bar.setContentDescription("Εκτιμώμενο ποσοστό παραθύρου MusicPanel "+pct);add(c,bar,4);
-  add(c,text(layout.message(),13,MUTED,false),4);
-  button(c,"Οδηγίες διάταξης",false,this::layoutHelp);
-  button(c,"Ρυθμίσεις και ιστορικό",false,()->{showManagement=true;render();});
+  ratioCaption=text(layout.caption(),14,TEXT,true);add(body,ratioCaption,0);
+  if(layout.verticalRatio()){
+   ratioBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+   ratioBar.setMax(100);ratioBar.setProgress(layout.percent);ratioBar.setContentDescription(layout.caption());add(body,ratioBar,3);
+  }
+  add(body,text(layout.message(),13,MUTED,false),5);
+  pair("Οδηγίες",false,this::layoutHelp,"Ρυθμίσεις",false,()->{showManagement=true;render();});
+ }
+ private void compactProjects(ProjectBook.Project p){
+  if(p==null){button(body,"+ Νέο έργο",true,this::newProject);return;}
+  if(book.projects.size()==2){
+   ProjectBook.Project a=book.projects.get(0),b=book.projects.get(1);
+   String nameA=shortProjectName(a),nameB=shortProjectName(b);
+   pair(nameA,p.id.equals(a.id),()->continueProject(a),nameB,p.id.equals(b.id),()->continueProject(b));
+  }else if(book.projects.size()==1)button(body,shortProjectName(p),true,()->continueProject(p));
+  else button(body,shortProjectName(p)+" ▾",true,this::chooseAndOpen);
+  pair("Νέα συνομιλία",false,()->handoffDialog(p),"Ρυθμίσεις",false,()->{showManagement=true;render();});
+ }
+ private String shortProjectName(ProjectBook.Project p){
+  return p.name.equals("MusicPanel — Project Control Center")?"MusicPanel":p.name;
  }
  private void render(){
-  SplitLayout layout=windowLayout();layoutKey=layout.key();
+  SplitLayout layout=windowLayout();layoutKey=renderKey(layout);ratioCaption=null;ratioBar=null;
   boolean compact=isInMultiWindowMode();root.setPadding(dp(compact?8:16),dp(compact?6:8),dp(compact?8:16),dp(8));header.setTextSize(compact?15:21);
   subtitle.setVisibility(compact?View.GONE:View.VISIBLE);header.setText(compact?"MusicPanel":"Project Control Center");
   body.removeAllViews();
@@ -138,16 +177,13 @@ public final class MainActivity extends Activity {
   ProjectBook.Project p=book.active();
   if(compact&&!showManagement){
    if(layout.state!=SplitLayout.State.READY){ratioCoach(layout);return;}
-   add(body,text("Panel "+layout.percent+"% · διάταξη εντός στόχου",12,0xff86efac,true),0);
-   if(p!=null){
-    button(body,p.name+" ▾",true,this::chooseAndOpen);
-    button(body,"Άνοιγμα συνομιλίας",false,()->continueProject(p));
-    button(body,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
-   }else button(body,"+ Νέο έργο",true,this::newProject);
-   button(body,"Ρυθμίσεις και ιστορικό",false,()->{showManagement=true;render();});
+   ratioCaption=text("Panel "+layout.percent+"% · διάταξη εντός στόχου",12,0xff86efac,true);add(body,ratioCaption,0);
+   compactProjects(p);
    return;
   }
+  if(compact&&showManagement)button(body,"Επιστροφή στο panel",true,()->{showManagement=false;render();});
   add(body,text("Ποιο έργο συνεχίζουμε;",14,TEXT,true),4);
+  if(!compact)add(body,text("Στόχος: ChatGPT 2/3 επάνω · MusicPanel 1/3 κάτω",12,MUTED,false),2);
   for(ProjectBook.Project project:book.projects){
    LinearLayout c=card(body);
    boolean linked=!book.currentChat(project).isEmpty();
@@ -162,7 +198,7 @@ public final class MainActivity extends Activity {
    button(c,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
   }
   button(body,"Διάταξη οθόνης",false,this::layoutHelp);
-  button(body,showManagement?"Απόκρυψη διαχείρισης":"Ρυθμίσεις και ιστορικό",false,()->{showManagement=!showManagement;render();});
+  button(body,showManagement?"Επιστροφή στο panel":"Ρυθμίσεις και ιστορικό",false,()->{showManagement=!showManagement;render();});
   if(!showManagement)return;
   if(p!=null){
    button(body,"Επιλογή έργου χωρίς άνοιγμα",false,this::chooseProject);
