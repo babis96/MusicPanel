@@ -32,10 +32,10 @@ public final class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);getWindow().setStatusBarColor(BACKGROUND);getWindow().setNavigationBarColor(BACKGROUND);
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BACKGROUND);
-  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(14),dp(16),dp(14));scroll.addView(root);
+  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(14),dp(16),dp(14));scroll.addView(root);
   TextView title=text("MusicPanel",25,TEXT);title.setTypeface(null,Typeface.BOLD);root.addView(title);
   TextView subtitle=text("MyMusic • συνοδευτικό παράθυρο",13,MUTED);root.addView(subtitle);
-  LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(12),dp(12),dp(12),dp(12));box.setBackground(rounded(PANEL));
+  LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(12),dp(12),dp(12),dp(12));box.setBackground(rounded(PANEL));
   LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(-1,-2);blp.topMargin=dp(14);root.addView(box,blp);
   status=text("",15,TEXT);status.setGravity(Gravity.START);box.addView(status);
   button(box,"Άνοιγμα MyMusic δίπλα",true,()->open(true));
