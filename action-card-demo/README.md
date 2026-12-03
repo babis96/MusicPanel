@@ -9,3 +9,6 @@ Local correct/wrong tap counts classify actual demo controls by their state befo
 
 ## 1.3
 Manually started finite offline sample responses with progressive text rendering, one illustrative card and a final paragraph. Samples are explicitly local fiction, no AI connection. Stop cancels only the local animation. On leaving the Activity the animation pauses; recreation restores position and counts. All card actions remain local feedback only.
+
+## 1.4
+Finite 15-part local presentation, no tap counters. Each part uses distinct sample text and action label, bounded rendering duration, and optional explicit local presentation pause. A manual press on the available action advances once; early presses cannot advance. Stop allows the interrupted part to be restarted. Completion is terminal until a new manual start. No external integration or automated input.

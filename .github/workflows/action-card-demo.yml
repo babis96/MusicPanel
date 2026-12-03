@@ -24,11 +24,9 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Test local tap counter
+      - name: Test local presentation
         run: |
           mkdir -p /tmp/card-tests
-          javac -encoding UTF-8 -d /tmp/card-tests action-card-demo/app/src/main/java/gr/actioncarddemo/app/TapTally.java action-card-demo/tests/TapTallyTest.java
-          java -cp /tmp/card-tests gr.actioncarddemo.app.TapTallyTest
           javac -encoding UTF-8 -d /tmp/card-tests action-card-demo/app/src/main/java/gr/actioncarddemo/app/DemoResponse.java action-card-demo/tests/DemoResponseTest.java
           java -cp /tmp/card-tests gr.actioncarddemo.app.DemoResponseTest
       - run: gradle -p action-card-demo --no-daemon :app:assembleDebug :app:lintDebug
