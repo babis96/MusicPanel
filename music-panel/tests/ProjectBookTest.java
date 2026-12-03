@@ -33,6 +33,11 @@ public final class ProjectBookTest {
   seeded.linkChat(first,c1,1);seeded.linkChat(first,c1+"/",2);check(first.chats.size()==1);
   seeded.linkChat(first,c2,3);check(first.chats.size()==2);check(seeded.currentChat(first).equals(c2));
   reject(()->seeded.linkChat(seeded.projects.get(1),c1,4));reject(()->seeded.linkChat(first,"https://chatgpt.com/share/example",4));reject(()->seeded.linkChat(first,"https://chatgpt.com.evil.test/c/12345678-1234-1234-1234-123456789abc",4));
+  check(ProjectBook.chatUrl(c2+"?model=test#fragment").equals(c2));
+  reject(()->ProjectBook.chatUrl("https://chatgpt.com@evil.test/c/12345678-1234-1234-1234-123456789abc"));
+  reject(()->ProjectBook.chatUrl("https://chatgpt.com:443/c/12345678-1234-1234-1234-123456789abc"));
+  seeded.linkChat(first,c1,5);check(first.chats.size()==2&&seeded.currentChat(first).equals(c1));
+  seeded.linkChat(first,c2,6);check(first.chats.size()==2&&seeded.currentChat(first).equals(c2));
   ProjectBook reload=ProjectBook.decode(seeded.encode());check(reload.seeded&&reload.active().chats.size()==2);check(reload.handoff(reload.active()).contains("Bologna Spesa"));check(!reload.handoff(reload.active()).contains(c1));
   ProjectBook existing=new ProjectBook();ProjectBook.Project custom=existing.add("Bologna Spesa");custom.goal="keep me";existing.seedDefaults();check(existing.projects.size()==2&&existing.active().goal.equals("keep me"));
   System.out.println("PASS: project records, tasks, seed migration and private chat registry");

@@ -12,3 +12,6 @@ One-time local default project migration for Bologna Spesa and MusicPanel Projec
 
 ## 2.3 — Chat-first interface
 Main screen offers direct user-initiated opening of a project's confirmed conversation URL, with initial link setup if absent. Optional explicit copy of a generic continuation request, which the user pastes and sends if needed. No automatic chat reading or submission. Existing management records are preserved under settings. No GitHub monitor or additional permissions; project execution and GitHub interaction stay in ChatGPT. Existing manual handoff and private link registry retained. No private conversation IDs embedded in public source.
+
+## 2.4
+Explicit paste-link button validates a clipboard URL only when tapped. Query/fragment are removed after strict origin validation. Confirm and open on initial setup; existing project opens its current chat on one tap. Older linked conversations can be reactivated in their original project, without duplicates. Optional copy-and-open actions for continuation and handoff do not send text or inspect another app. No new permissions or GitHub integration. Private chat IDs remain local. Device acceptance pending.

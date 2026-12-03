@@ -116,6 +116,7 @@ public final class MainActivity extends Activity {
    LinearLayout c=card(body);
    add(c,text("Ενεργό: "+p.name,13,MUTED,true),0);
    button(c,"Αντιγραφή εντολής συνέχειας",false,()->copy(continuation(p)));
+   if(!book.currentChat(p).isEmpty())button(c,"Αντιγραφή εντολής και άνοιγμα",false,()->{if(copyText(continuation(p)))openChat(book.currentChat(p));});
    button(c,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
   }
   button(body,showManagement?"Απόκρυψη διαχείρισης":"Ρυθμίσεις και ιστορικό",false,()->{showManagement=!showManagement;render();});
@@ -180,7 +181,7 @@ public final class MainActivity extends Activity {
  private void chats(ProjectBook.Project p){
   String expected=storedRaw;
   LinearLayout l=dialogForm();
-  add(l,text("Η αλλαγή ενεργής συνομιλίας διατηρεί την προηγούμενη στο ιστορικό.",14,TEXT,false),0);
+  add(l,text("Η αλλαγή ενεργής συνομιλίας διατηρεί την προηγούμενη στο ιστορικό. Μπορείς να επανασυνδέσεις παλιό σύνδεσμο.",14,TEXT,false),0);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Συνομιλίες · "+p.name).setView(wrap(l)).setNegativeButton("Κλείσιμο",null).create();
   button(l,"Σύνδεση υπάρχουσας / νέας συνομιλίας",true,()->{d.dismiss();linkDialog(p,"");});
   button(l,"Προετοιμασία μεταφοράς σε νέα συνομιλία",false,()->{d.dismiss();handoffDialog(p);});
@@ -196,9 +197,19 @@ public final class MainActivity extends Activity {
   String expected=storedRaw;
   LinearLayout l=dialogForm();
   EditText url=field(l,"Ιδιωτική διεύθυνση chatgpt.com/c/…",incoming,false,500);
-  add(l,text("Χρησιμοποίησε τη διεύθυνση από τον browser, όχι δημόσιο σύνδεσμο Share. Με την αποθήκευση η νέα συνομιλία γίνεται ενεργή.",13,MUTED,false),8);
-  AlertDialog d=new AlertDialog.Builder(this).setTitle("Σύνδεση · "+p.name).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
+  button(l,"Επικόλληση συνδέσμου",true,()->pasteChatLink(url));
+  add(l,text("Αντέγραψε τη διεύθυνση από τον browser. Επικόλλησε εδώ μία φορά. Δεν χρειάζεται δημόσιος σύνδεσμος Share.",13,MUTED,false),8);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Σύνδεση · "+p.name).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton(openAfter?"Σύνδεση και άνοιγμα":"Αποθήκευση",null).create();
   d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.linkChat(book.active(),val(url),System.currentTimeMillis());})){d.dismiss();if(openAfter)openChat(book.currentChat(book.active()));}}));d.show();
+ }
+ private void pasteChatLink(EditText target){
+  try{
+   ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+   ClipData clip=cm==null?null:cm.getPrimaryClip();
+   CharSequence value=clip==null||clip.getItemCount()!=1?null:clip.getItemAt(0).getText();
+   if(value==null||value.length()>500){toast("Αντέγραψε πρώτα την ιδιωτική διεύθυνση");return;}
+   target.setText(ProjectBook.chatUrl(value.toString()));target.setSelection(target.length());
+  }catch(RuntimeException e){toast("Το πρόχειρο δεν περιέχει έγκυρη ιδιωτική διεύθυνση");}
  }
  private void openChat(String input){
   try{String url=ProjectBook.chatUrl(input);startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(RuntimeException e){toast("Δεν ήταν δυνατό το άνοιγμα της συνομιλίας");}
@@ -209,8 +220,10 @@ public final class MainActivity extends Activity {
   String handoff=book.handoff(p);
   add(l,text("Η σύνοψη περιλαμβάνει τους στόχους, τις εργασίες και το τελευταίο καταγεγραμμένο QA. Δεν αποτελεί πλήρες ιστορικό ChatGPT.",13,MUTED,false),8);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Μεταφορά έργου").setView(wrap(l)).setNegativeButton("Κλείσιμο",null).create();
-  button(l,"Αντιγραφή σύνοψης μεταφοράς",true,()->copy(handoff));
-  button(l,"Άνοιγμα ChatGPT",false,()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}});
+  button(l,"Αντιγραφή σύνοψης και άνοιγμα ChatGPT",true,()->{
+   if(!copyText(handoff))return;
+   try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}
+  });
   button(l,"Σύνδεση νέας συνομιλίας",false,()->{d.dismiss();linkDialog(p,"");});
   d.show();
  }
@@ -257,7 +270,12 @@ public final class MainActivity extends Activity {
   String value=out.length()==0?"Δεν υπάρχουν καταγραφές":out.toString();
   new AlertDialog.Builder(this).setTitle("Ιστορικό · "+p.name).setMessage(value).setNegativeButton("Κλείσιμο",null).setPositiveButton("Αντιγραφή",(d,i)->copy(value)).show();
  }
- private void copy(String value){if(value.trim().isEmpty()){toast("Δεν υπάρχει κείμενο");return;}ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("MusicPanel",value));toast("Αντιγράφηκε — επικόλληση από εσένα");}}
+ private void copy(String value){copyText(value);}
+ private boolean copyText(String value){
+  if(value.trim().isEmpty()||value.length()>180000){toast("Κενό ή πολύ μεγάλο κείμενο");return false;}
+  try{ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(cm==null)throw new IllegalStateException();cm.setPrimaryClip(ClipData.newPlainText("MusicPanel",value));toast("Αντιγράφηκε — επικόλληση από εσένα");return true;}
+  catch(RuntimeException e){toast("Η αντιγραφή απέτυχε");return false;}
+ }
  private void share(String value){if(value.length()>180000){toast("Μεγάλο ιστορικό — χρησιμοποίησε αντιγραφή ανά τμήμα");return;}Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value);try{startActivity(Intent.createChooser(i,"Κοινοποίηση από MusicPanel"));}catch(RuntimeException e){toast("Η κοινοποίηση απέτυχε");}}
  private void repository(ProjectBook.Project p){if(!p.repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){toast("Χρησιμοποίησε owner/repo");return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+p.repo+"/actions")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}}
  private void exportBook(){

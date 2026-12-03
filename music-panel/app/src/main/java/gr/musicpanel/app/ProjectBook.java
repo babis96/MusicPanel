@@ -13,6 +13,12 @@ final class ProjectBook {
  }
  static String chatUrl(String input){
   String s=clean(input,500);
+  // Strip optional URL query and fragment only after verifying the exact origin.
+  try{
+   java.net.URI uri=new java.net.URI(s);
+   if(!"https".equals(uri.getScheme())||!"chatgpt.com".equals(uri.getRawAuthority()))throw new IllegalArgumentException("Μη έγκυρος σύνδεσμος ChatGPT");
+   s="https://chatgpt.com"+uri.getRawPath();
+  }catch(java.net.URISyntaxException e){throw new IllegalArgumentException("Μη έγκυρος σύνδεσμος ChatGPT");}
   // Only private conversation routes, not public share links or external domains.
   if(!s.matches("https://chatgpt\\.com/(?:g/g-[A-Za-z0-9_-]+/)?c/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/?"))throw new IllegalArgumentException("Χρειάζεται ιδιωτικός σύνδεσμος συνομιλίας chatgpt.com/c/...");
   return s.endsWith("/")?s.substring(0,s.length()-1):s;
@@ -22,7 +28,10 @@ final class ProjectBook {
  void linkChat(Project p,String input,long time){
   String url=chatUrl(input),id=chatId(url);
   if(!currentChat(p).isEmpty()&&chatId(currentChat(p)).equals(id))return;
-  for(Project other:projects)for(ChatLink c:other.chats)if(chatId(c.url).equals(id))throw new IllegalArgumentException("Η συνομιλία υπάρχει ήδη στο μητρώο");
+  for(Project other:projects)if(other!=p)for(ChatLink c:other.chats)if(chatId(c.url).equals(id))throw new IllegalArgumentException("Η συνομιλία ανήκει ήδη σε άλλο έργο");
+  for(int i=0;i<p.chats.size();i++)if(chatId(p.chats.get(i).url).equals(id)){
+   p.chats.remove(i);p.chats.add(new ChatLink(url,time));return;
+  }
   if(p.chats.size()>=MAX_CHATS)throw new IllegalArgumentException("Όριο ιστορικού συνομιλιών");
   p.chats.add(new ChatLink(url,time));
  }
