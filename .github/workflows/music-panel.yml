@@ -29,17 +29,57 @@ jobs:
           mkdir -p /tmp/pcc-tests
           javac -encoding UTF-8 -d /tmp/pcc-tests music-panel/app/src/main/java/gr/musicpanel/app/ProjectBook.java music-panel/tests/ProjectBookTest.java
           java -cp /tmp/pcc-tests gr.musicpanel.app.ProjectBookTest
-      - run: gradle -p music-panel --no-daemon :app:assembleDebug :app:lintDebug
-      - name: Verify APK package
+      - name: Build and lint both installation variants
         run: |
-          APK=music-panel/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='gr.musicpanel.app'"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mp-build"
+          gradle -p music-panel --no-daemon :app:assembleDebug :app:lintDebug
+          cp music-panel/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/mp-build/regular.apk"
+          gradle -p music-panel --no-daemon -PmigrationInstall=true :app:assembleDebug :app:lintDebug
+          cp music-panel/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/mp-build/next.apk"
+      - name: Sign with permanent certificate
+        env:
+          MP_SIGNING: ${{ secrets.MUSICPANEL_SIGNING }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MP_SIGNING" ]]; then
+            echo "::error::Set repository secret MUSICPANEL_SIGNING before distributing APKs"
+            exit 1
+          fi
+          umask 077
+          keyfile="$(mktemp "$RUNNER_TEMP/mp-key.XXXXXX")"
+          trap 'rm -f "$keyfile"' EXIT
+          IFS=: read -r password encoded <<< "$MP_SIGNING"
+          [[ "$password" =~ ^[0-9a-f]{48}$ && -n "$encoded" ]]
+          printf '%s' "$encoded" | base64 --decode > "$keyfile"
+          export MP_KEY_PASSWORD="$password"
+          echo "::add-mask::$password"
+          unset MP_SIGNING encoded password
           mkdir -p dist
-          cp "$APK" dist/MusicPanel.apk
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          for variant in regular next; do
+            if [[ "$variant" == regular ]]; then
+              target=dist/MusicPanel.apk
+              package=gr.musicpanel.app
+            else
+              target=dist/MusicPanel-Next.apk
+              package=gr.musicpanel.app.next
+            fi
+            "$signer" sign --ks "$keyfile" --ks-type PKCS12 --ks-key-alias musicpanel --ks-pass env:MP_KEY_PASSWORD --key-pass env:MP_KEY_PASSWORD --out "$target" "$RUNNER_TEMP/mp-build/$variant.apk"
+            "$signer" verify --verbose --print-certs "$target" | tee "$RUNNER_TEMP/mp-build/$variant.cert"
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 54436feacee8f523807bccadcbae3261c1d1062799b1f8c3af19aca7c9befa96' "$RUNNER_TEMP/mp-build/$variant.cert"
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$target" | grep -F "package: name='$package'"
+          done
+          unset MP_KEY_PASSWORD
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: MusicPanel-APK
           path: dist/MusicPanel.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MusicPanel-Next-APK
+          path: dist/MusicPanel-Next.apk
           if-no-files-found: error
           retention-days: 7

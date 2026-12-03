@@ -3,11 +3,12 @@ android {
  namespace 'gr.musicpanel.app'
  compileSdk 35
  defaultConfig {
-  applicationId 'gr.musicpanel.app'
+  applicationId (project.hasProperty('migrationInstall') ? 'gr.musicpanel.app.next' : 'gr.musicpanel.app')
+  manifestPlaceholders = [panelLabel: project.hasProperty('migrationInstall') ? 'MusicPanel Next' : 'MusicPanel']
   minSdk 26
   targetSdk 34
-  versionCode 9
-  versionName '2.5'
+  versionCode 10
+  versionName '2.6'
  }
  compileOptions {
   sourceCompatibility JavaVersion.VERSION_17

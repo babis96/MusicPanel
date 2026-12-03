@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
  private boolean blocked,writeFailed,showManagement;
  private String storedRaw="";
  private static final Object STORE_LOCK=new Object();
- private static final int EXPORT_BOOK=710;
+ private static final int EXPORT_BOOK=710,IMPORT_BOOK=711;
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(12));return d;}
  private TextView text(String value,int sp,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(sp);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
@@ -135,6 +135,7 @@ public final class MainActivity extends Activity {
   }
   button(body,"+ Νέο έργο",false,this::newProject);
   button(body,"Αντίγραφο ασφαλείας έργων",false,this::exportBook);
+  button(body,"Επαναφορά αντιγράφου έργων",false,this::importBook);
  }
  private String continuation(ProjectBook.Project p){
   return "Συνέχισε το έργο "+p.name+" από το τελευταίο πραγματικό checkpoint της παρούσας συνομιλίας. Διαχειρίσου εσύ τον σχεδιασμό, την υλοποίηση και το QA με τα διαθέσιμα εργαλεία. Στο τέλος δώσε μία συγκεκριμένη επόμενη ενέργεια ή ένα κουμπί συνέχειας για να το ενεργοποιήσω εγώ. Μην θεωρήσεις εκκρεμή ή ανεπιβεβαίωτη εργασία ολοκληρωμένη.";
@@ -284,14 +285,45 @@ public final class MainActivity extends Activity {
  private void share(String value){if(value.length()>180000){toast("Μεγάλο ιστορικό — χρησιμοποίησε αντιγραφή ανά τμήμα");return;}Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value);try{startActivity(Intent.createChooser(i,"Κοινοποίηση από MusicPanel"));}catch(RuntimeException e){toast("Η κοινοποίηση απέτυχε");}}
  private void repository(ProjectBook.Project p){if(!p.repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){toast("Χρησιμοποίησε owner/repo");return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+p.repo+"/actions")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}}
  private void exportBook(){
-  new AlertDialog.Builder(this).setTitle("Αντίγραφο ασφαλείας").setMessage("Εξάγει τα έργα, τις εργασίες, τους ιδιωτικούς συνδέσμους συνομιλιών και το ιστορικό σε αναγνώσιμο αρχείο κειμένου χωρίς κρυπτογράφηση. Διάλεξε ασφαλή θέση. Η επαναφορά από το αρχείο δεν υποστηρίζεται ακόμη.").setNegativeButton("Άκυρο",null).setPositiveButton("Επιλογή αρχείου",(d,i)->{
+  new AlertDialog.Builder(this).setTitle("Αντίγραφο ασφαλείας").setMessage("Εξάγει τα έργα, τις εργασίες, τους ιδιωτικούς συνδέσμους συνομιλιών και το ιστορικό σε αναγνώσιμο αρχείο κειμένου χωρίς κρυπτογράφηση. Διάλεξε ασφαλή θέση. Μπορείς να επαναφέρεις το αρχείο στην έκδοση 2.6 ή νεότερη.").setNegativeButton("Άκυρο",null).setPositiveButton("Επιλογή αρχείου",(d,i)->{
    Intent target=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"MusicPanel-projects.properties");
    try{startActivityForResult(target,EXPORT_BOOK);}catch(RuntimeException e){toast("Δεν είναι διαθέσιμη η επιλογή αρχείου");}
   }).show();
  }
+ private void importBook(){
+  Intent source=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+  try{startActivityForResult(source,IMPORT_BOOK);}catch(RuntimeException e){toast("Δεν είναι διαθέσιμη η επιλογή αρχείου");}
+ }
+ private void readBackup(Uri uri){
+  final String expected;
+  synchronized(STORE_LOCK){if(writeFailed){toast("Επανεκκίνησε πρώτα την εφαρμογή");return;}reloadIfChanged();if(blocked){render();toast("Η αποθήκευση δεν διαβάζεται");return;}expected=storedRaw;}
+  new Thread(()->{
+   ProjectBook imported;
+   try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+    if(in==null)throw new java.io.IOException("No stream");
+    java.io.Reader reader=new java.io.InputStreamReader(in,java.nio.charset.StandardCharsets.UTF_8.newDecoder());
+    StringBuilder raw=new StringBuilder();char[] chunk=new char[8192];int n;
+    while((n=reader.read(chunk))!=-1){if(raw.length()+n>6000000)throw new java.io.IOException("Size");raw.append(chunk,0,n);}
+    if(raw.toString().trim().isEmpty())throw new java.io.IOException("Empty");
+    imported=ProjectBook.decode(raw.toString());
+    if(imported.projects.isEmpty())throw new IllegalArgumentException("Empty project book");
+   }catch(java.io.IOException|RuntimeException e){runOnUiThread(()->{if(!isDestroyed())toast("Μη έγκυρο ή υπερβολικά μεγάλο αντίγραφο");});return;}
+   final ProjectBook restored=imported;
+   runOnUiThread(()->{
+    if(isDestroyed()||isFinishing())return;
+    new AlertDialog.Builder(this).setTitle("Επαναφορά "+restored.projects.size()+" έργων")
+      .setMessage("Θα αντικατασταθούν τα τοπικά έργα αυτής της εγκατάστασης. Η παλιά εφαρμογή και το αρχείο δεν επηρεάζονται. Συνέχισε μόνο με το δικό σου αντίγραφο.")
+      .setNegativeButton("Άκυρο",null).setPositiveButton("Επαναφορά",(d,i)->{
+       if(saveAt(expected,()->book=restored))toast("Τα έργα επανήλθαν");
+      }).show();
+   });
+  },"musicpanel-import").start();
+ }
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
   super.onActivityResult(requestCode,resultCode,data);
-  if(requestCode!=EXPORT_BOOK||resultCode!=RESULT_OK||data==null||data.getData()==null)return;
+  if(resultCode!=RESULT_OK||data==null||data.getData()==null)return;
+  if(requestCode==IMPORT_BOOK){readBackup(data.getData());return;}
+  if(requestCode!=EXPORT_BOOK)return;
   final Uri dest=data.getData();
   final String snapshot;
   synchronized(STORE_LOCK){
@@ -304,7 +336,7 @@ public final class MainActivity extends Activity {
    try(java.io.OutputStream out=getContentResolver().openOutputStream(dest,"wt")){
     if(out==null)throw new java.io.IOException("No stream");
     out.write(snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8));out.flush();ok=true;
-   }catch(java.io.IOException|RuntimeException ignored){}
+   }catch(java.io.IOException|RuntimeException ignored){ok=false;}
    final boolean success=ok;runOnUiThread(()->{if(!isDestroyed())toast(success?"Το αντίγραφο αποθηκεύτηκε":"Αποτυχία εξαγωγής — έλεγξε το αρχείο");});
   },"musicpanel-export").start();
  }
