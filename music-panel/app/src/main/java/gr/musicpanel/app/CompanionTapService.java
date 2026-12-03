@@ -100,7 +100,7 @@ public final class CompanionTapService extends AccessibilityService {
         target.getBoundsInScreen(targetBounds);
         if (targetBounds.isEmpty()) return;
 
-        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(),
+        takeScreenshot(Display.DEFAULT_DISPLAY, command -> handler.post(command),
                 new TakeScreenshotCallback() {
                     @Override public void onSuccess(ScreenshotResult result) {
                         Bitmap bitmap = null;
