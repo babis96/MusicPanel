@@ -89,7 +89,7 @@ public final class CompanionTapService extends AccessibilityService {
         }
     }
 
-    private void captureAndInspect() {
+    @android.annotation.TargetApi(Build.VERSION_CODES.R)     private void captureAndInspect() {
         final AccessibilityWindowInfo target = findTargetWindow();
         if (target == null) {
             resetIfTargetAbsent();
@@ -102,7 +102,7 @@ public final class CompanionTapService extends AccessibilityService {
 
         takeScreenshot(Display.DEFAULT_DISPLAY, command -> handler.post(command),
                 new TakeScreenshotCallback() {
-                    @Override public void onSuccess(ScreenshotResult result) {
+                    @android.annotation.TargetApi(Build.VERSION_CODES.R)                     @Override public void onSuccess(ScreenshotResult result) {
                         Bitmap bitmap = null;
                         HardwareBuffer buffer = result.getHardwareBuffer();
                         try {
