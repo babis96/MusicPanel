@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
  private ProjectBook book;
  private LinearLayout root,body;
  private TextView header,subtitle,ratioCaption;
- private ProgressBar ratioBar;
+ private RatioGuide ratioBar;
  private ScrollView viewport;
  private String layoutKey="";
  private boolean layoutQueued;
@@ -143,16 +143,39 @@ public final class MainActivity extends Activity {
  private void updateRatio(SplitLayout layout){
   if(ratioCaption!=null)ratioCaption.setText(layout.state==SplitLayout.State.READY?"Panel "+layout.percent+"% · διάταξη εντός στόχου":layout.caption());
   if(ratioBar!=null&&layout.verticalRatio()){
-   ratioBar.setProgress(layout.percent);ratioBar.setContentDescription(layout.caption());
+   ratioBar.setPercent(layout.percent);
   }
+ }
+ /** Static visual guide only: system divider remains under Android control. */
+ private final class RatioGuide extends View {
+  private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+  private int percent;
+  RatioGuide(){super(MainActivity.this);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);}
+  void setPercent(int value){percent=Math.max(0,Math.min(100,value));setContentDescription("Panel "+percent+"%. Στόχος 33%. Αποδεκτό 28 έως 38%.");invalidate();}
+  @Override protected void onMeasure(int ws,int hs){setMeasuredDimension(resolveSize(dp(220),ws),resolveSize(dp(22),hs));}
+  @Override protected void onDraw(android.graphics.Canvas c){
+   super.onDraw(c);float left=dp(7),right=getWidth()-dp(7),width=right-left,mid=getHeight()/2f;if(width<=0)return;
+   paint.setColor(0xff374151);c.drawRoundRect(left,mid-dp(4),right,mid+dp(4),dp(4),dp(4),paint);
+   paint.setColor(0xff166534);c.drawRect(left+width*SplitLayout.MIN/100f,mid-dp(4),left+width*SplitLayout.MAX/100f,mid+dp(4),paint);
+   paint.setColor(0xff86efac);c.drawRect(left+width*SplitLayout.TARGET/100f-dp(1),mid-dp(7),left+width*SplitLayout.TARGET/100f+dp(1),mid+dp(7),paint);
+   paint.setColor(Color.WHITE);c.drawCircle(left+width*percent/100f,mid,dp(5),paint);
+  }
+ }
+ private String layoutDiagnostic(){
+  boolean split=isInMultiWindowMode();int sdk=android.os.Build.VERSION.SDK_INT;
+  if(sdk>=30){try{
+    android.graphics.Rect c=getWindowManager().getCurrentWindowMetrics().getBounds(),m=getWindowManager().getMaximumWindowMetrics().getBounds();
+    return SplitLayout.diagnostic(split,sdk,c.left,c.top,c.width(),c.height(),m.left,m.top,m.width(),m.height());
+  }catch(RuntimeException ignored){}}
+  return SplitLayout.diagnostic(split,sdk,0,0,0,0,0,0,0,0);
  }
  private void ratioCoach(SplitLayout layout){
   ratioCaption=text(layout.caption(),14,TEXT,true);add(body,ratioCaption,0);
   if(layout.verticalRatio()){
-   ratioBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-   ratioBar.setMax(100);ratioBar.setProgress(layout.percent);ratioBar.setContentDescription(layout.caption());add(body,ratioBar,3);
+   ratioBar=new RatioGuide();ratioBar.setPercent(layout.percent);add(body,ratioBar,3);
   }
   add(body,text(layout.message(),13,MUTED,false),5);
+  if(layout.state==SplitLayout.State.SMALL||layout.state==SplitLayout.State.LARGE)add(body,text(layout.adjustment(),12,MUTED,false),2);
   pair("Οδηγίες",false,this::layoutHelp,"Ρυθμίσεις",false,()->{showManagement=true;render();});
  }
  private void compactProjects(ProjectBook.Project p){
@@ -181,16 +204,14 @@ public final class MainActivity extends Activity {
    compactProjects(p);
    return;
   }
-  if(compact&&showManagement)button(body,"Επιστροφή στο panel",true,()->{showManagement=false;render();});
+  if(showManagement)button(body,"Επιστροφή στο panel",true,()->{showManagement=false;render();});
   add(body,text("Ποιο έργο συνεχίζουμε;",14,TEXT,true),4);
   if(!compact)add(body,text("Στόχος: ChatGPT 2/3 επάνω · MusicPanel 1/3 κάτω",12,MUTED,false),2);
   for(ProjectBook.Project project:book.projects){
-   LinearLayout c=card(body);
    boolean linked=!book.currentChat(project).isEmpty();
-   button(c,project.name,true,()->continueProject(project));
-   add(c,text(linked?"Άνοιγμα σε διαιρεμένη οθόνη":"Πρώτη σύνδεση συνομιλίας",12,MUTED,false),3);
+   button(body,shortProjectName(project)+(linked?"":" · Σύνδεση"),true,()->continueProject(project));
   }
-  if(p!=null){
+  if(p!=null&&showManagement){
    LinearLayout c=card(body);
    add(c,text("Ενεργό: "+p.name,13,MUTED,true),0);
    button(c,"Αντιγραφή εντολής συνέχειας",false,()->copy(continuation(p)));
@@ -226,8 +247,13 @@ public final class MainActivity extends Activity {
  }
  private void continueProject(ProjectBook.Project p){
   String expected=storedRaw,id=p.id;
-  if(!saveAt(expected,()->book.select(id)))return;
-  ProjectBook.Project selected=book.active();
+  // A repeated tap on the active project must not rewrite the entire local book.
+  synchronized(STORE_LOCK){
+   if(writeFailed){toast("Επανεκκίνησε πρώτα την εφαρμογή");return;}
+   if(reloadIfChanged()){render();toast("Τα έργα άλλαξαν. Επίλεξε ξανά.");return;}
+  }
+  if(!id.equals(book.selected)&&!saveAt(expected,()->book.select(id)))return;
+  ProjectBook.Project selected=book.active();if(selected==null)return;
   String url=book.currentChat(selected);
   if(url.isEmpty())linkDialog(selected,"",true);else openChat(url);
  }
@@ -424,7 +450,18 @@ public final class MainActivity extends Activity {
    final boolean success=ok;runOnUiThread(()->{if(!isDestroyed())toast(success?"Το αντίγραφο αποθηκεύτηκε":"Αποτυχία εξαγωγής — έλεγξε το αρχείο");});
   },"musicpanel-export").start();
  }
- private void layoutHelp(){new AlertDialog.Builder(this).setTitle("Διαιρεμένη οθόνη").setMessage("Το MusicPanel ζητά από το Android να ανοίξει τη συνομιλία σε διαιρεμένη οθόνη. Αν το Android ανοίξει πλήρη οθόνη ή βάλει το panel πάνω, άνοιξε τις πρόσφατες εφαρμογές, ξεκίνησε τη διαιρεμένη οθόνη από το ChatGPT και επίλεξε MusicPanel ως δεύτερη εφαρμογή. Σύρε τον διαχωριστή ώστε το ChatGPT να έχει περίπου τα 2/3 πάνω και το panel το 1/3 κάτω. Η σειρά και η αναλογία ελέγχονται από το Android. Η συνέχεια γίνεται χειροκίνητα.").setPositiveButton("Εντάξει",null).show();}
+ private void layoutHelp(){
+  SplitLayout current=windowLayout();
+  String guidance;
+  switch(current.state){
+   case SMALL:case LARGE:guidance=current.message()+" Ο λευκός δείκτης δείχνει το τρέχον μέγεθος· η πράσινη ζώνη τον στόχο.";break;
+   case READY:guidance="Το παράθυρο του MusicPanel είναι εντός στόχου. Επιβεβαίωσε οπτικά ότι το ChatGPT είναι επάνω.";break;
+   default:guidance="Στις πρόσφατες εφαρμογές, ξεκίνησε τη διαιρεμένη οθόνη από το ChatGPT και επίλεξε MusicPanel ως δεύτερη εφαρμογή.";break;
+  }
+  new AlertDialog.Builder(this).setTitle("Διάταξη 2/3 – 1/3").setMessage(guidance+"\n\nΟ διαχωριστής ελέγχεται από το Android. Αν δεν υπάρχει στάση κοντά στο 33%, στείλε μου τη διάγνωση διάταξης. Δεν περιλαμβάνει συνδέσμους ή κείμενο συνομιλιών.")
+    .setNeutralButton("Αντιγραφή διάγνωσης",(d,i)->copy(layoutDiagnostic()))
+    .setPositiveButton("Εντάξει",null).show();
+ }
  private void openDemo(){Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(DEMO_PACKAGE,DEMO_PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);try{startActivity(i);}catch(RuntimeException e){toast("Δεν βρέθηκε το Action Cards");}}
  @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);scheduleLayoutCheck();}
  @Override public void onMultiWindowModeChanged(boolean active,Configuration c){super.onMultiWindowModeChanged(active,c);if(body!=null){showManagement=false;render();scheduleLayoutCheck();}}

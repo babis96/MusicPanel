@@ -3,6 +3,7 @@ package gr.musicpanel.app;
 /** Classifies only the app's own window; does not identify or control its neighbour. */
 final class SplitLayout {
  enum State { FULL, UNKNOWN, SIDE, TOP, SMALL, LARGE, READY }
+ static final int TARGET=33, MIN=28, MAX=38;
  final State state; final int percent;
  private SplitLayout(State s,int p){state=s;percent=p;}
  static SplitLayout measure(boolean split,int x,int y,int w,int h,int fx,int fy,int fw,int fh){
@@ -17,14 +18,23 @@ final class SplitLayout {
   if(top<0||bottom<0||Math.abs((long)x-fx)>fw*.12||(long)x+w>(long)fx+fw)return new SplitLayout(State.UNKNOWN,-1);
   if(top<=fh*.12&&bottom>fh*.20)return new SplitLayout(State.TOP,pct);
   if(bottom>fh*.12||top<fh*.20)return new SplitLayout(State.UNKNOWN,-1);
-  if(hr<.28)return new SplitLayout(State.SMALL,pct);
-  if(hr>.38)return new SplitLayout(State.LARGE,pct);
+  if(hr<MIN/100.0)return new SplitLayout(State.SMALL,pct);
+  if(hr>MAX/100.0)return new SplitLayout(State.LARGE,pct);
   return new SplitLayout(State.READY,pct);
  }
  String key(){return state.name()+":"+percent;}
  boolean verticalRatio(){return state==State.TOP||state==State.SMALL||state==State.LARGE||state==State.READY;}
  static boolean twoColumns(int widthDp,float fontScale){return widthDp>=320&&fontScale<=1.2f&&fontScale>0;}
- String caption(){return verticalRatio()?"Panel "+percent+"% · στόχος 33%":"Στόχος: ChatGPT επάνω, panel κάτω (33%)";}
+ String caption(){return verticalRatio()?"Panel "+percent+"% · στόχος "+TARGET+"%":"Στόχος: ChatGPT επάνω, panel κάτω ("+TARGET+"%)";}
+ String adjustment(){
+  if(state==State.SMALL||state==State.LARGE)return "Στόχος "+TARGET+"% · αποδεκτό "+MIN+"–"+MAX+"%";
+  if(state==State.READY)return "Το παράθυρο του panel είναι εντός του στόχου.";
+  return "Η αναλογία δεν μπορεί ακόμη να επιβεβαιωθεί.";
+ }
+ static String diagnostic(boolean split,int sdk,int x,int y,int w,int h,int fx,int fy,int fw,int fh){
+  SplitLayout l=measure(split,x,y,w,h,fx,fy,fw,fh);
+  return "MusicPanel UX · Android API "+sdk+"\nMulti-window: "+split+"\nWindow: "+x+","+y+" "+w+"×"+h+"\nMaximum: "+fx+","+fy+" "+fw+"×"+fh+"\nLayout: "+l.state+"\nVertical panel ratio: "+(l.verticalRatio()?l.percent+"%":"unknown")+"\nTarget: "+MIN+"–"+MAX+"% (33%)";
+ }
  String message(){
   switch(state){
    case FULL:return "Άνοιξε το έργο σε διαιρεμένη οθόνη.";

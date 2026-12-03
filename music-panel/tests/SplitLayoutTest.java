@@ -23,6 +23,14 @@ public final class SplitLayoutTest {
   check(!SplitLayout.measure(true,1600,0,800,1080,0,0,2400,1080).verticalRatio());
   check(SplitLayout.measure(true,40,1600,1080,800,0,0,1080,2400).state==SplitLayout.State.UNKNOWN);
   check(SplitLayout.twoColumns(320,1f));check(!SplitLayout.twoColumns(319,1f));check(!SplitLayout.twoColumns(360,1.3f));check(!SplitLayout.twoColumns(360,0f));
-  System.out.println("PASS: 25 split geometry, honest ratio captions and adaptive column checks");
+  check(SplitLayout.TARGET==33&&SplitLayout.MIN==28&&SplitLayout.MAX==38);
+  check(m(1200,1200).adjustment().contains("28–38%"));
+  check(m(1600,800).adjustment().contains("εντός"));
+  String report=SplitLayout.diagnostic(true,34,0,1600,1080,800,0,0,1080,2400);
+  check(report.contains("READY")&&report.contains("33%")&&report.contains("API 34"));
+  check(!report.contains("https://"));
+  check(SplitLayout.diagnostic(true,34,0,0,0,0,0,0,0,0).contains("unknown"));
+  check(SplitLayout.diagnostic(false,34,0,0,1080,2400,0,0,1080,2400).contains("FULL"));
+  System.out.println("PASS: 32 split geometry, target guide, diagnostics and adaptive checks");
  }
 }
