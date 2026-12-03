@@ -2,78 +2,128 @@ package gr.musicpanel.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ComponentName;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.view.View;
+import android.widget.*;
+import java.text.DateFormat;
+import java.util.Date;
 
-/** Compact, user-operated Action Cards companion. Android owns the split-screen divider and order. */
+/** Local project workspace. Every external action is initiated by the user. */
 public final class MainActivity extends Activity {
- private TextView status, description, title, guide;
- private Button primary;
- private LinearLayout root, card;
- private static final String DEMO_PACKAGE="gr.actioncarddemo.app";
- private static final int BACKGROUND=0xff111827, PANEL=0xff1f2937, TEXT=0xfff3f4f6, MUTED=0xffb6c2d2;
- private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
- private GradientDrawable rounded(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(14));return d;}
- private TextView text(String value,int size,int color){
-  TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(color);return v;
- }
+ private static final int BG=0xff111827,PANEL=0xff1f2937,TEXT=0xfff3f4f6,MUTED=0xffb6c2d2,BLUE=0xff2563eb;
+ private static final String DEMO_PACKAGE="gr.actioncarddemo.app",KEY="project_book_v1";
+ private SharedPreferences prefs;
+ private ProjectBook book;
+ private LinearLayout root,body;
+ private TextView header;
+ private boolean blocked;
+ private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ private GradientDrawable shape(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(12));return d;}
+ private TextView text(String value,int sp,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(sp);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
+ private void add(LinearLayout parent,View v,int gap){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(gap);parent.addView(v,lp);}
+ private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+ private LinearLayout card(LinearLayout parent){LinearLayout l=column();l.setBackground(shape(PANEL));l.setPadding(dp(10),dp(10),dp(10),dp(10));add(parent,l,8);return l;}
+ private void button(LinearLayout parent,String label,boolean primary,Runnable action){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(Color.WHITE);b.setTextSize(14);b.setMinHeight(dp(44));b.setMinimumHeight(dp(44));b.setPadding(dp(8),dp(4),dp(8),dp(4));b.setBackground(shape(primary?BLUE:0xff374151));add(parent,b,6);b.setOnClickListener(v->action.run());}
+ private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
  @Override public void onCreate(Bundle state){
-  super.onCreate(state);getWindow().setStatusBarColor(BACKGROUND);getWindow().setNavigationBarColor(BACKGROUND);
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BACKGROUND);
-  root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);scroll.addView(root);
-  title=text("MusicPanel",22,TEXT);title.setTypeface(null,Typeface.BOLD);root.addView(title);
-  card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setBackground(rounded(PANEL));
-  LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=dp(6);root.addView(card,cp);
-  status=text("",15,TEXT);status.setTypeface(null,Typeface.BOLD);card.addView(status);
-  description=text("",13,MUTED);card.addView(description);
-  primary=new Button(this);primary.setAllCaps(false);primary.setTextColor(Color.WHITE);primary.setTextSize(15);
-  primary.setBackground(rounded(0xff2563eb));primary.setMinHeight(dp(48));primary.setPadding(dp(8),dp(4),dp(8),dp(4));
-  LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);bp.topMargin=dp(6);card.addView(primary,bp);
-  primary.setOnClickListener(v->onPrimary());
-  guide=text("Η τοπική δοκιμή ολοκληρώνεται με τις 15 διαδοχικές χειροκίνητες επιλογές μέσα στο Action Cards.",12,MUTED);
-  LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);gp.topMargin=dp(8);root.addView(guide,gp);
-  setContentView(scroll);refresh();
+  super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+  prefs=getSharedPreferences("project_control",MODE_PRIVATE);
+  try{book=ProjectBook.decode(prefs.getString(KEY,""));}catch(RuntimeException e){blocked=true;book=new ProjectBook();}
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
+  root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
+  add(root,text("MusicPanel · Τοπικός χώρος έργων",12,MUTED,false),2);
+  body=column();add(root,body,4);setContentView(scroll);render();
  }
- private Intent demoIntent(boolean adjacent){
-  Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-   .setComponent(new ComponentName(DEMO_PACKAGE,DEMO_PACKAGE+".MainActivity"))
-   .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-  if(adjacent)i.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
-  return i;
+ private boolean save(Runnable change){
+  if(blocked)return false;
+  String before=book.encode();
+  try{change.run();String after=book.encode();if(after.length()>6000000)throw new IllegalArgumentException("Όριο τοπικής αποθήκευσης");
+   if(!prefs.edit().putString(KEY,after).commit())throw new IllegalStateException("Αποτυχία αποθήκευσης");
+   render();return true;
+  }catch(RuntimeException e){book=ProjectBook.decode(before);render();toast(e.getMessage()==null?"Η αλλαγή δεν αποθηκεύτηκε":e.getMessage());return false;}
  }
- private boolean installed(){return demoIntent(false).resolveActivity(getPackageManager())!=null;}
- private void onPrimary(){
-  // Always recheck the current state on a real user tap. No external UI automation.
-  if(!installed()){refresh();return;}
-  if(isInMultiWindowMode()){showLayoutHelp();return;}
-  try{startActivity(demoIntent(true));}
-  catch(RuntimeException e){status.setText("Δεν ήταν δυνατό να ανοίξει το Action Cards.");}
+ private void render(){
+  boolean compact=isInMultiWindowMode();root.setPadding(dp(compact?8:16),dp(8),dp(compact?8:16),dp(12));header.setTextSize(compact?16:21);
+  body.removeAllViews();
+  if(blocked){add(body,text("Η αποθήκευση δεν διαβάζεται. Δεν έγιναν αλλαγές. Τα αρχικά δεδομένα παραμένουν.",15,TEXT,true),8);return;}
+  ProjectBook.Project p=book.active();
+  add(body,text("Έργα: "+book.projects.size(),13,MUTED,false),4);
+  if(p==null){button(body,"Δημιουργία πρώτου έργου",true,this::newProject);}
+  else{
+   button(body,"Ενεργό: "+p.name+" ▾",true,this::chooseProject);
+   LinearLayout c=card(body);add(c,text(p.phase,14,0xff93c5fd,true),0);
+   add(c,text(p.goal.isEmpty()?"Δεν έχει οριστεί στόχος":p.goal,14,TEXT,false),4);
+   String qa=p.history.isEmpty()?"NOT VERIFIED":p.history.get(p.history.size()-1).result;
+   add(c,text("QA (καταγεγραμμένο): "+qa+" · Κύκλοι: "+p.history.size(),12,MUTED,false),5);
+   add(c,text("Επόμενη ενέργεια",13,TEXT,true),8);
+   TextView next=text(p.next.isEmpty()?"Δεν έχει οριστεί":p.next,14,TEXT,false);next.setMaxLines(compact?4:8);add(c,next,3);
+   button(c,"Αντιγραφή επόμενου prompt",true,()->copy(p.next));
+   button(c,"Καταγραφή αποτελέσματος / QA",false,()->record(p));
+   button(body,"Στόχος · εργασίες · επόμενο βήμα",false,()->edit(p));
+   button(body,"Ιστορικό κύκλων",false,()->history(p));
+   button(body,"Αντιγραφή πλήρους σύνοψης",false,()->copy(book.brief(p)));
+   button(body,"Κοινοποίηση σύνοψης",false,()->share(book.brief(p)));
+   if(!p.repo.isEmpty())button(body,"Αποθετήριο / GitHub Actions",false,()->repository(p));
+   button(body,"+ Νέο έργο",false,this::newProject);
+  }
+  button(body,"Διάταξη διαιρεμένης οθόνης",false,this::layoutHelp);
+  button(body,"Άνοιγμα Action Cards (δοκιμή)",false,this::openDemo);
  }
- private void showLayoutHelp(){
-  new AlertDialog.Builder(this).setTitle("Διάταξη 1/3 – 2/3")
-   .setMessage("Σύρε τη διαχωριστική γραμμή του Android ώστε το MusicPanel να έχει περίπου το 1/3 και το Action Cards τα 2/3. Για αντίστροφη σειρά, ξεκίνησε τη διαιρεμένη οθόνη από το Action Cards και επίλεξε MusicPanel ως δεύτερη εφαρμογή. Η διαθεσιμότητα εξαρτάται από τη συσκευή. Το MusicPanel δεν μετακινεί μόνο του τον διαχωριστή.")
-   .setPositiveButton("Εντάξει",null).show();
+ private LinearLayout dialogForm(){LinearLayout l=column();l.setPadding(dp(18),dp(8),dp(18),dp(8));return l;}
+ private ScrollView wrap(LinearLayout l){ScrollView s=new ScrollView(this);s.addView(l);return s;}
+ private EditText field(LinearLayout l,String label,String value,boolean multi,int max){
+  add(l,text(label,13,TEXT,true),8);
+  EditText e=new EditText(this);e.setText(value);e.setTextSize(15);e.setSingleLine(!multi);
+  if(multi){e.setMinLines(2);e.setMaxLines(6);e.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);}
+  e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});add(l,e,3);return e;
  }
- private void refresh(){
-  boolean available=installed(),split=isInMultiWindowMode();
-  boolean compact=split;
-  root.setPadding(dp(compact?8:16),dp(compact?6:14),dp(compact?8:16),dp(compact?6:14));
-  card.setPadding(dp(compact?8:12),dp(compact?6:12),dp(compact?8:12),dp(compact?6:12));
-  title.setTextSize(compact?16:22);status.setTextSize(compact?13:15);description.setTextSize(compact?12:13);primary.setTextSize(compact?13:15);primary.setMinHeight(dp(compact?44:48));guide.setTextSize(compact?11:12);
-  status.setText(!available?"Δεν βρέθηκε το Action Cards":split?"Διαιρεμένη οθόνη ενεργή":"Action Cards διαθέσιμο");
-  description.setText(!available?"Εγκατάστησε το Action Cards για να συνεχίσεις.":split?"Στόχος: 1/3 panel · 2/3 Action Cards":"Άνοιξε την τοπική δοκιμή σε διαιρεμένη οθόνη.");
-  primary.setText(!available?"Απαιτείται Action Cards":split?"Ρύθμιση αναλογίας":"Άνοιγμα Action Cards δίπλα");
-  primary.setEnabled(available);primary.setAlpha(available?1f:0.6f);guide.setVisibility(available?android.view.View.VISIBLE:android.view.View.GONE);
+ private Spinner choice(LinearLayout l,String label,String[] options,String value){
+  add(l,text(label,13,TEXT,true),8);
+  Spinner s=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,options);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(a);int index=java.util.Arrays.asList(options).indexOf(value);s.setSelection(Math.max(0,index));add(l,s,2);return s;
  }
- @Override protected void onResume(){super.onResume();if(status!=null)refresh();}
- @Override public void onMultiWindowModeChanged(boolean active,Configuration configuration){super.onMultiWindowModeChanged(active,configuration);if(status!=null)refresh();}
+ private String val(EditText e){return e.getText().toString();}
+ private void newProject(){
+  LinearLayout l=dialogForm();EditText name=field(l,"Όνομα έργου","",false,120);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Νέο έργο").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Δημιουργία",null).create();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->book.add(val(name)))){d.dismiss();edit(book.active());}}));d.show();
+ }
+ private void chooseProject(){
+  String[] names=new String[book.projects.size()];for(int i=0;i<names.length;i++)names[i]=book.projects.get(i).name;
+  new AlertDialog.Builder(this).setTitle("Επιλογή έργου").setItems(names,(d,i)->{String id=book.projects.get(i).id;save(()->book.select(id));}).setNegativeButton("Κλείσιμο",null).show();
+ }
+ private void edit(ProjectBook.Project p){
+  LinearLayout l=dialogForm();
+  EditText name=field(l,"Όνομα",p.name,false,120),goal=field(l,"Στόχος / απαιτήσεις",p.goal,true,ProjectBook.MAX_TEXT),repo=field(l,"GitHub (owner/repo)",p.repo,false,200),tasks=field(l,"Εργασίες / εκκρεμότητες",p.tasks,true,ProjectBook.MAX_TEXT),next=field(l,"Επόμενο prompt ή ενέργεια",p.next,true,ProjectBook.MAX_TEXT);
+  Spinner phase=choice(l,"Φάση",ProjectBook.PHASES,p.phase);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Επεξεργασία έργου").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->book.edit(book.active(),val(name),val(goal),val(repo),val(tasks),val(next),(String)phase.getSelectedItem())))d.dismiss();}));d.show();
+ }
+ private void record(ProjectBook.Project p){
+  LinearLayout l=dialogForm();Spinner result=choice(l,"Αποτέλεσμα (δική σου καταγραφή)",ProjectBook.RESULTS,"NOT VERIFIED");
+  EditText note=field(l,"Τεκμηρίωση / επικόλληση αποτελέσματος","",true,ProjectBook.MAX_TEXT);
+  EditText next=field(l,"Επόμενη ενέργεια",p.next,true,ProjectBook.MAX_TEXT);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Νέος κύκλος ΤΒ / QA").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Καταγραφή",null).create();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{ProjectBook.Project a=book.active();book.record(a,(String)result.getSelectedItem(),val(note),System.currentTimeMillis());a.next=ProjectBook.clean(val(next),ProjectBook.MAX_TEXT);}))d.dismiss();}));d.show();
+ }
+ private void history(ProjectBook.Project p){
+  StringBuilder out=new StringBuilder();for(int i=p.history.size()-1;i>=0;i--){ProjectBook.Entry e=p.history.get(i);out.append("#").append(i+1).append(" · ").append(DateFormat.getDateTimeInstance().format(new Date(e.time))).append("\n").append(e.phase).append(" · ").append(e.result).append("\n").append(e.note).append("\n\n");}
+  String value=out.length()==0?"Δεν υπάρχουν καταγραφές":out.toString();
+  new AlertDialog.Builder(this).setTitle("Ιστορικό · "+p.name).setMessage(value).setNegativeButton("Κλείσιμο",null).setPositiveButton("Αντιγραφή",(d,i)->copy(value)).show();
+ }
+ private void copy(String value){if(value.trim().isEmpty()){toast("Δεν υπάρχει κείμενο");return;}ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("MusicPanel",value));toast("Αντιγράφηκε — επικόλληση από εσένα");}}
+ private void share(String value){Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value);startActivity(Intent.createChooser(i,"Κοινοποίηση από MusicPanel"));}
+ private void repository(ProjectBook.Project p){if(!p.repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){toast("Χρησιμοποίησε owner/repo");return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+p.repo+"/actions")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}}
+ private void layoutHelp(){new AlertDialog.Builder(this).setTitle("Διαιρεμένη οθόνη").setMessage("Άνοιξε τις πρόσφατες εφαρμογές του Android, επίλεξε διαιρεμένη οθόνη και τη δεύτερη εφαρμογή. Σύρε τον διαχωριστή για αναλογία περίπου 1/3 – 2/3. Η συνέχεια στο ChatGPT γίνεται χειροκίνητα.").setPositiveButton("Εντάξει",null).show();}
+ private void openDemo(){Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(DEMO_PACKAGE,DEMO_PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);try{startActivity(i);}catch(RuntimeException e){toast("Δεν βρέθηκε το Action Cards");}}
+ @Override public void onMultiWindowModeChanged(boolean active,Configuration c){super.onMultiWindowModeChanged(active,c);if(body!=null)render();}
 }

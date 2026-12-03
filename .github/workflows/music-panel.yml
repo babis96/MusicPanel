@@ -24,6 +24,11 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Test project records
+        run: |
+          mkdir -p /tmp/pcc-tests
+          javac -encoding UTF-8 -d /tmp/pcc-tests music-panel/app/src/main/java/gr/musicpanel/app/ProjectBook.java music-panel/tests/ProjectBookTest.java
+          java -cp /tmp/pcc-tests gr.musicpanel.app.ProjectBookTest
       - run: gradle -p music-panel --no-daemon :app:assembleDebug :app:lintDebug
       - name: Verify APK package
         run: |
