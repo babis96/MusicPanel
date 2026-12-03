@@ -15,6 +15,10 @@ import android.widget.Toast;
 
 /** Standalone visual demo. All buttons act only inside this screen. */
 public final class MainActivity extends Activity {
+ private boolean responding;
+ private TextView hint;
+ private Button stateToggle;
+ private android.widget.ImageButton stop;
  private static final int BG=0xfff7f7f7,INK=0xff171717,MUTED=0xff666666;
  private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
  private TextView text(String value,int sp,int color,boolean bold){
@@ -30,15 +34,43 @@ public final class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+  responding=state!=null&&state.getBoolean("responding");
+  LinearLayout frame=new LinearLayout(this);frame.setOrientation(LinearLayout.VERTICAL);frame.setBackgroundColor(BG);
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
+  frame.addView(scroll,new LinearLayout.LayoutParams(-1,0,1f));
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(12),dp(16),dp(24));scroll.addView(root);
-  add(root,text("Action Cards · Δοκιμή",14,MUTED,true),0);
+  add(root,text("Action Cards · Τοπική προσομοίωση",14,MUTED,true),0);
+  stateToggle=new Button(this);stateToggle.setAllCaps(false);stateToggle.setTextColor(Color.WHITE);stateToggle.setTextSize(13);stateToggle.setBackground(shape(0xff444444,20,false));stateToggle.setMinHeight(dp(44));add(root,stateToggle,10);
+  stateToggle.setOnClickListener(v->{responding=!responding;applyState();});
   TextView intro=text("Ένα μόνο δυναμικό κουμπί, που αντιπροσωπεύει την καταλληλότερη επόμενη ενέργεια. Ο ΤΒ αποφασίζει τι χρειάζεται να γίνει και δημιουργεί το αντίστοιχο κουμπί.",20,INK,false);
   intro.setLineSpacing(dp(4),1f);add(root,intro,18);
   example(root,"Παράδειγμα 1 – Ολοκληρώθηκε μια υλοποίηση","✓",0xff00804a,"Η υλοποίηση ολοκληρώθηκε","Εκκρεμεί η πιστοποίηση του κώδικα.","♢  Εκτέλεση QA");
   example(root,"Παράδειγμα 2 – Χρειάζεται τοπικός έλεγχος","▣",INK,"Απαιτούνται διαγνωστικά συσκευής","Επόμενο βήμα: έλεγχος μέσω Termux.","▣  Προετοιμασία διαγνωστικών");
   example(root,"Παράδειγμα 3 – Η υπάρχουσα στρατηγική απέτυχε","⑂",0xffa35420,"Απαιτείται αλλαγή προσέγγισης","Η επανάληψη της ίδιας μεθόδου δεν προσφέρει πρόοδο.","Αλλαγή προσέγγισης");
-  setContentView(scroll);
+  frame.addView(composer(),new LinearLayout.LayoutParams(-1,-2));
+  setContentView(frame);applyState();
+ }
+ @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean("responding",responding);}
+ private void applyState(){
+  hint.setText(responding?"Follow up":"Ask ChatGPT");
+  stop.setVisibility(responding?View.VISIBLE:View.GONE);
+  stateToggle.setText(responding?"Προσομοίωση: λήξη απάντησης":"Προσομοίωση: έναρξη απάντησης");
+ }
+ private void localFeedback(){Toast.makeText(this,"Τοπική προσομοίωση",Toast.LENGTH_SHORT).show();}
+ private android.widget.ImageButton glyph(int res,String label,int background,int tint){
+  android.widget.ImageButton b=new android.widget.ImageButton(this);b.setImageResource(res);b.setColorFilter(tint);b.setContentDescription(label);b.setBackground(shape(background,24,false));b.setPadding(dp(10),dp(10),dp(10),dp(10));b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);return b;
+ }
+ private LinearLayout composer(){
+  LinearLayout bottom=new LinearLayout(this);bottom.setOrientation(LinearLayout.VERTICAL);bottom.setPadding(dp(16),dp(6),dp(16),dp(8));bottom.setBackgroundColor(BG);
+  LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(4),dp(4),dp(4),dp(4));bar.setBackground(shape(Color.WHITE,30,true));add(bottom,bar,0);
+  android.widget.ImageButton plus=glyph(R.drawable.ic_plus,"Προσθήκη (δοκιμή)",Color.WHITE,INK);bar.addView(plus,new LinearLayout.LayoutParams(dp(44),dp(44)));plus.setOnClickListener(v->localFeedback());
+  hint=text("",16,0xff858585,false);hint.setGravity(Gravity.CENTER);hint.setSingleLine(true);bar.addView(hint,new LinearLayout.LayoutParams(0,-2,1f));
+  android.widget.ImageButton mic=glyph(R.drawable.ic_mic,"Μικρόφωνο (δοκιμή)",Color.WHITE,INK);bar.addView(mic,new LinearLayout.LayoutParams(dp(44),dp(44)));mic.setOnClickListener(v->localFeedback());
+  stop=glyph(R.drawable.ic_stop,"Διακοπή τοπικής προσομοίωσης",0xff04a9ef,Color.WHITE);bar.addView(stop,new LinearLayout.LayoutParams(dp(44),dp(44)));stop.setOnClickListener(v->{responding=false;applyState();});
+  LinearLayout nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);nav.setGravity(Gravity.CENTER);add(bottom,nav,10);
+  int[] icons={R.drawable.ic_home,R.drawable.ic_middle,R.drawable.ic_grid};String[] names={"Αρχική","Κεντρική καρτέλα (δοκιμή)","Πλέγμα (δοκιμή)"};
+  for(int i=0;i<icons.length;i++){android.widget.ImageButton item=glyph(icons[i],names[i],i==0?0xffeaeaea:BG,i==0?INK:MUTED);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(44),1f);lp.leftMargin=dp(4);lp.rightMargin=dp(4);nav.addView(item,lp);item.setOnClickListener(v->localFeedback());}
+  return bottom;
  }
  private void example(LinearLayout root,String heading,String symbol,int symbolColor,String title,String detail,String action){
   add(root,text(heading,19,INK,true),28);
