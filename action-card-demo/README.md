@@ -6,3 +6,6 @@ Pinned local demo composer with manually selected idle/responding visual state, 
 
 ## 1.2
 Local correct/wrong tap counts classify actual demo controls by their state before the press. The simulation-state toggle is a setup control and is excluded. Stop is counted as a responding-state press before it switches the demo to idle. Counts survive Activity recreation; a new session starts at zero. No external monitoring or automation.
+
+## 1.3
+Manually started finite offline sample responses with progressive text rendering, one illustrative card and a final paragraph. Samples are explicitly local fiction, no AI connection. Stop cancels only the local animation. On leaving the Activity the animation pauses; recreation restores position and counts. All card actions remain local feedback only.
