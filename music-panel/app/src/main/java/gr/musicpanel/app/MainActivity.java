@@ -69,6 +69,8 @@ public final class MainActivity extends Activity {
  private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();}
  @Override public void onCreate(Bundle state){
   super.onCreate(state);palette();
+  CompanionTapConfig.setTargetPackage(this, "com.openai.chatgpt");
+  CompanionTapConfig.setEnabled(this, true);
   prefs=getSharedPreferences("project_control",MODE_PRIVATE);
   synchronized(STORE_LOCK){
    reload();
