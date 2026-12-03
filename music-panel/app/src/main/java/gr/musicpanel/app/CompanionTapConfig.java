@@ -1,4 +1,4 @@
-package com.example.companiontap;
+package gr.musicpanel.app;
 
 import android.content.ComponentName;
 import android.content.Context;
