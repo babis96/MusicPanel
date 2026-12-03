@@ -13,6 +13,20 @@ public final class ProjectBookTest {
   restored.record(restored.active(),"PASS","New evidence",125);ProjectBook.Project a2=restored.active();restored.edit(a2,a2.name,"New scope",a2.repo,a2.tasks,a2.next,ProjectBook.PHASES[0]);check(a2.history.get(a2.history.size()-1).result.equals("NOT VERIFIED"));reject(()->restored.edit(a2,a2.name,a2.goal,a2.repo,a2.tasks,a2.next,ProjectBook.PHASES[4]));
   reject(()->restored.record(restored.active(),"PASS","",0));reject(()->ProjectBook.decode("version=2"));
   reject(()->restored.add(" "));reject(()->restored.select("missing"));
-  System.out.println("PASS: isolation, round trip, QA gate, validation, regression");
+  ProjectBook.Task low=restored.putTask(a2,null,"Later","P3",ProjectBook.TASK_STATES[0],"");
+  ProjectBook.Task high=restored.putTask(a2,null,"First","P1",ProjectBook.TASK_STATES[0],"");
+  check(restored.recommended(a2)==high);check(restored.doneCount(a2)==0);
+  reject(()->restored.putTask(a2,high.id,high.title,"P1",ProjectBook.TASK_STATES[3],""));
+  restored.putTask(a2,high.id,high.title,"P1",ProjectBook.TASK_STATES[2],"Dependency");
+  check(restored.recommended(a2)==low);
+  restored.record(a2,"PASS","partial evidence",126);
+  reject(()->restored.edit(a2,a2.name,a2.goal,a2.repo,a2.tasks,a2.next,ProjectBook.PHASES[4]));
+  restored.putTask(a2,high.id,high.title,"P1",ProjectBook.TASK_STATES[3],"Verified sample");
+  check(a2.history.get(a2.history.size()-1).result.equals("NOT VERIFIED"));
+  restored.putTask(a2,low.id,low.title,"P3",ProjectBook.TASK_STATES[3],"Verified sample");
+  check(restored.allTasksDone(a2));check(restored.recommended(a2)==null);
+  ProjectBook round=ProjectBook.decode(restored.encode());check(round.doneCount(round.active())==2);check(round.active().queue.get(0).id.equals(low.id));
+  check(ProjectBook.decode(b.encode().replaceAll("(?m)^p\\.[0-9]+\\.queue=0\\r?\\n","")).projects.size()==2);
+  System.out.println("PASS: isolation, round trip, QA gate, task queue, priorities, legacy data");
  }
 }
