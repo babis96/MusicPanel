@@ -26,7 +26,9 @@ final class ProjectBook {
  void edit(Project p,String name,String goal,String repo,String tasks,String next,String phase){
   String n=clean(name,120),g=clean(goal,MAX_TEXT),r=clean(repo,200),t=clean(tasks,MAX_TEXT),x=clean(next,MAX_TEXT);
   if(n.isEmpty()||!member(PHASES,phase))throw new IllegalArgumentException("Μη έγκυρα στοιχεία");
-  if(PHASES[4].equals(phase)&&(p.history.isEmpty()||!"PASS".equals(p.history.get(p.history.size()-1).result)))throw new IllegalArgumentException("Απαιτείται καταγεγραμμένο PASS πριν την ολοκλήρωση");
+  boolean changed=!p.goal.equals(g)||!p.repo.equals(r)||!p.tasks.equals(t);
+  if(PHASES[4].equals(phase)&&(changed||p.history.isEmpty()||!"PASS".equals(p.history.get(p.history.size()-1).result)))throw new IllegalArgumentException("Αποθήκευσε πρώτα τις νέες απαιτήσεις και κατέγραψε νέο PASS");
+  if(changed&&!p.history.isEmpty())record(p,"NOT VERIFIED","Αλλαγή στόχου, αποθετηρίου ή εργασιών — απαιτείται νέος έλεγχος",System.currentTimeMillis());
   p.name=n;p.goal=g;p.repo=r;p.tasks=t;p.next=x;p.phase=phase;
  }
  void record(Project p,String result,String note,long now){

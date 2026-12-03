@@ -42,7 +42,21 @@ public final class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
   root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
   add(root,text("MusicPanel · Τοπικός χώρος έργων",12,MUTED,false),2);
-  body=column();add(root,body,4);setContentView(scroll);render();
+  body=column();add(root,body,4);setContentView(scroll);render();if(state==null)receiveShare(getIntent());
+ }
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receiveShare(intent);}
+ private void receiveShare(Intent intent){
+  if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction())||!"text/plain".equals(intent.getType()))return;
+  String incoming=intent.getStringExtra(Intent.EXTRA_TEXT);
+  if(incoming==null||incoming.trim().isEmpty()||incoming.length()>ProjectBook.MAX_TEXT){toast("Μη έγκυρο κείμενο ή υπέρβαση ορίου");return;}
+  if(blocked||book.projects.isEmpty()){toast("Δημιούργησε πρώτα ένα έργο και κοινοποίησε ξανά");return;}
+  String[] names=new String[book.projects.size()];for(int i=0;i<names.length;i++)names[i]=book.projects.get(i).name;
+  new AlertDialog.Builder(this).setTitle("Εισαγωγή κειμένου — επίλεξε έργο").setItems(names,(d,i)->{
+   String id=book.projects.get(i).id;
+   LinearLayout l=dialogForm();EditText preview=field(l,"Προεπισκόπηση (μη επαληθευμένο αποτέλεσμα)",incoming,true,ProjectBook.MAX_TEXT);
+   AlertDialog confirm=new AlertDialog.Builder(this).setTitle("Αποθήκευση στο "+names[i]).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Καταγραφή",null).create();
+   confirm.setOnShowListener(v->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{book.select(id);book.record(book.active(),"NOT VERIFIED",val(preview),System.currentTimeMillis());}))confirm.dismiss();}));confirm.show();
+  }).setNegativeButton("Άκυρο",null).show();
  }
  private boolean save(Runnable change){
   if(blocked)return false;
@@ -73,6 +87,7 @@ public final class MainActivity extends Activity {
    button(body,"Ιστορικό κύκλων",false,()->history(p));
    button(body,"Αντιγραφή πλήρους σύνοψης",false,()->copy(book.brief(p)));
    button(body,"Κοινοποίηση σύνοψης",false,()->share(book.brief(p)));
+   button(body,"Εξαγωγή ιστορικού",false,()->share(fullHistory(p)));
    if(!p.repo.isEmpty())button(body,"Αποθετήριο / GitHub Actions",false,()->repository(p));
    button(body,"+ Νέο έργο",false,this::newProject);
   }
@@ -115,13 +130,18 @@ public final class MainActivity extends Activity {
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Νέος κύκλος ΤΒ / QA").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Καταγραφή",null).create();
   d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{ProjectBook.Project a=book.active();book.record(a,(String)result.getSelectedItem(),val(note),System.currentTimeMillis());a.next=ProjectBook.clean(val(next),ProjectBook.MAX_TEXT);}))d.dismiss();}));d.show();
  }
+ private String fullHistory(ProjectBook.Project p){
+  StringBuilder out=new StringBuilder("Έργο: "+p.name+"\n");
+  for(int i=p.history.size()-1;i>=0;i--){ProjectBook.Entry e=p.history.get(i);out.append("#").append(i+1).append(" · ").append(DateFormat.getDateTimeInstance().format(new Date(e.time))).append("\n").append(e.phase).append(" · ").append(e.result).append("\n").append(e.note).append("\n\n");}
+  return out.toString();
+ }
  private void history(ProjectBook.Project p){
-  StringBuilder out=new StringBuilder();for(int i=p.history.size()-1;i>=0;i--){ProjectBook.Entry e=p.history.get(i);out.append("#").append(i+1).append(" · ").append(DateFormat.getDateTimeInstance().format(new Date(e.time))).append("\n").append(e.phase).append(" · ").append(e.result).append("\n").append(e.note).append("\n\n");}
+  StringBuilder out=new StringBuilder();for(int i=p.history.size()-1;i>=Math.max(0,p.history.size()-20);i--){ProjectBook.Entry e=p.history.get(i);out.append("#").append(i+1).append(" · ").append(DateFormat.getDateTimeInstance().format(new Date(e.time))).append("\n").append(e.phase).append(" · ").append(e.result).append("\n").append(e.note).append("\n\n");}
   String value=out.length()==0?"Δεν υπάρχουν καταγραφές":out.toString();
   new AlertDialog.Builder(this).setTitle("Ιστορικό · "+p.name).setMessage(value).setNegativeButton("Κλείσιμο",null).setPositiveButton("Αντιγραφή",(d,i)->copy(value)).show();
  }
  private void copy(String value){if(value.trim().isEmpty()){toast("Δεν υπάρχει κείμενο");return;}ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("MusicPanel",value));toast("Αντιγράφηκε — επικόλληση από εσένα");}}
- private void share(String value){Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value);startActivity(Intent.createChooser(i,"Κοινοποίηση από MusicPanel"));}
+ private void share(String value){if(value.length()>180000){toast("Μεγάλο ιστορικό — χρησιμοποίησε αντιγραφή ανά τμήμα");return;}Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value);try{startActivity(Intent.createChooser(i,"Κοινοποίηση από MusicPanel"));}catch(RuntimeException e){toast("Η κοινοποίηση απέτυχε");}}
  private void repository(ProjectBook.Project p){if(!p.repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){toast("Χρησιμοποίησε owner/repo");return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+p.repo+"/actions")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}}
  private void layoutHelp(){new AlertDialog.Builder(this).setTitle("Διαιρεμένη οθόνη").setMessage("Άνοιξε τις πρόσφατες εφαρμογές του Android, επίλεξε διαιρεμένη οθόνη και τη δεύτερη εφαρμογή. Σύρε τον διαχωριστή για αναλογία περίπου 1/3 – 2/3. Η συνέχεια στο ChatGPT γίνεται χειροκίνητα.").setPositiveButton("Εντάξει",null).show();}
  private void openDemo(){Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(DEMO_PACKAGE,DEMO_PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);try{startActivity(i);}catch(RuntimeException e){toast("Δεν βρέθηκε το Action Cards");}}
