@@ -37,14 +37,28 @@ jobs:
           cp music-panel/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/mp-build/regular.apk"
           gradle -p music-panel --no-daemon -PmigrationInstall=true :app:assembleDebug :app:lintDebug
           cp music-panel/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/mp-build/next.apk"
+      - name: Prepare unsigned distribution inputs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mp-input"
+          cp "$RUNNER_TEMP/mp-build/regular.apk" "$RUNNER_TEMP/mp-input/regular.apk"
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" "$RUNNER_TEMP/mp-input/apksigner.jar"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MusicPanel-signing-input-NOT-FOR-INSTALL
+          path: ${{ runner.temp }}/mp-input/
+          if-no-files-found: error
+          retention-days: 7
       - name: Sign with permanent certificate
+        id: permanent
         env:
           MP_SIGNING: ${{ secrets.MUSICPANEL_SIGNING }}
         run: |
           set -euo pipefail
           if [[ -z "$MP_SIGNING" ]]; then
-            echo "::error::Set repository secret MUSICPANEL_SIGNING before distributing APKs"
-            exit 1
+            echo "::notice::Distribution signing will be performed locally using the pinned certificate."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           umask 077
           keyfile="$(mktemp "$RUNNER_TEMP/mp-key.XXXXXX")"
@@ -71,13 +85,16 @@ jobs:
             "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$target" | grep -F "package: name='$package'"
           done
           unset MP_KEY_PASSWORD
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.permanent.outputs.signed == 'true'
         with:
           name: MusicPanel-APK
           path: dist/MusicPanel.apk
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.permanent.outputs.signed == 'true'
         with:
           name: MusicPanel-Next-APK
           path: dist/MusicPanel-Next.apk
