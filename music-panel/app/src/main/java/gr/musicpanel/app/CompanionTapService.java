@@ -1,4 +1,4 @@
-package com.example.companiontap;
+package gr.musicpanel.app;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
