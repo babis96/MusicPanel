@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="companion_tap_service_description">Checks the selected app's chat control and taps the dark button above it when the control is white.</string>
+    <string name="companion_tap_service_description">Checks the chat control in the selected app and taps the dark button above it when the control is white.</string>
 </resources>
