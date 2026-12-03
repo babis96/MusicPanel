@@ -114,7 +114,7 @@ public final class MainActivity extends Activity {
   if(writing&&progress>=sample.textEnd)endingText.setText(sample.ending+"\n\nΟλοκλήρωση τοπικής παρουσίασης…");
  }
  private void applyState(){
-  hint.setText(responding?"Follow up":"Ask ChatGPT");
+  hint.setText(responding?"Follow up":"");
   stop.setVisibility(responding?View.VISIBLE:View.GONE);
   stateToggle.setText(finished?"Νέα δοκιμή":interrupted?"Επανάληψη απάντησης":"Έναρξη προσομοίωσης");
   stateToggle.setVisibility(!started||finished||interrupted?View.VISIBLE:View.GONE);
