@@ -25,7 +25,10 @@ public final class MainActivity extends Activity {
  private SharedPreferences prefs;
  private ProjectBook book;
  private LinearLayout root,body;
- private TextView header;
+ private TextView header,subtitle;
+ private ScrollView viewport;
+ private String layoutKey="";
+ private boolean layoutQueued;
  private boolean blocked,writeFailed,showManagement;
  private String storedRaw="";
  private static final Object STORE_LOCK=new Object();
@@ -50,10 +53,12 @@ public final class MainActivity extends Activity {
     catch(RuntimeException e){book=ProjectBook.decode(before);blocked=true;}
    }
   }
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
+  ScrollView scroll=new ScrollView(this);viewport=scroll;scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
   root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
-  add(root,text("MusicPanel · Συνέχεια έργων",12,MUTED,false),2);
-  body=column();add(root,body,4);setContentView(scroll);render();if(state==null)receiveShare(getIntent());
+  subtitle=text("MusicPanel · Συνέχεια έργων",12,MUTED,false);add(root,subtitle,2);
+  body=column();add(root,body,4);setContentView(scroll);
+  viewport.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot)scheduleLayoutCheck();});
+  render();scheduleLayoutCheck();if(state==null)receiveShare(getIntent());
  }
  @Override protected void onResume(){super.onResume();if(body!=null&&!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}}
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}receiveShare(intent);}
@@ -100,11 +105,48 @@ public final class MainActivity extends Activity {
    render();return true;
   }
  }
+ private SplitLayout windowLayout(){
+  boolean split=isInMultiWindowMode();
+  if(!split||android.os.Build.VERSION.SDK_INT<30)return SplitLayout.measure(split,0,0,0,0,0,0,0,0);
+  try{
+   android.graphics.Rect c=getWindowManager().getCurrentWindowMetrics().getBounds();
+   android.graphics.Rect m=getWindowManager().getMaximumWindowMetrics().getBounds();
+   return SplitLayout.measure(true,c.left,c.top,c.width(),c.height(),m.left,m.top,m.width(),m.height());
+  }catch(RuntimeException e){return SplitLayout.measure(true,0,0,0,0,0,0,0,0);}
+ }
+ private void scheduleLayoutCheck(){
+  if(viewport==null||layoutQueued)return;
+  layoutQueued=true;
+  viewport.post(()->{layoutQueued=false;if(!isDestroyed()&&!isFinishing()&&!windowLayout().key().equals(layoutKey))render();});
+ }
+ private void ratioCoach(SplitLayout layout){
+  LinearLayout c=card(body);
+  String pct=layout.percent<0?"—":layout.percent+"%";
+  add(c,text("MusicPanel "+pct+" · στόχος 33%",15,TEXT,true),0);
+  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+  bar.setMax(100);bar.setProgress(Math.max(0,layout.percent));bar.setContentDescription("Εκτιμώμενο ποσοστό παραθύρου MusicPanel "+pct);add(c,bar,4);
+  add(c,text(layout.message(),13,MUTED,false),4);
+  button(c,"Οδηγίες διάταξης",false,this::layoutHelp);
+  button(c,"Ρυθμίσεις και ιστορικό",false,()->{showManagement=true;render();});
+ }
  private void render(){
-  boolean compact=isInMultiWindowMode();root.setPadding(dp(compact?8:16),dp(8),dp(compact?8:16),dp(12));header.setTextSize(compact?16:21);
+  SplitLayout layout=windowLayout();layoutKey=layout.key();
+  boolean compact=isInMultiWindowMode();root.setPadding(dp(compact?8:16),dp(compact?6:8),dp(compact?8:16),dp(8));header.setTextSize(compact?15:21);
+  subtitle.setVisibility(compact?View.GONE:View.VISIBLE);header.setText(compact?"MusicPanel":"Project Control Center");
   body.removeAllViews();
   if(blocked){add(body,text("Η αποθήκευση δεν είναι διαθέσιμη. Επανεκκίνησε την εφαρμογή.",15,TEXT,true),8);return;}
   ProjectBook.Project p=book.active();
+  if(compact&&!showManagement){
+   if(layout.state!=SplitLayout.State.READY){ratioCoach(layout);return;}
+   add(body,text("Panel "+layout.percent+"% · διάταξη εντός στόχου",12,0xff86efac,true),0);
+   if(p!=null){
+    button(body,p.name+" ▾",true,this::chooseAndOpen);
+    button(body,"Άνοιγμα συνομιλίας",false,()->continueProject(p));
+    button(body,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
+   }else button(body,"+ Νέο έργο",true,this::newProject);
+   button(body,"Ρυθμίσεις και ιστορικό",false,()->{showManagement=true;render();});
+   return;
+  }
   add(body,text("Ποιο έργο συνεχίζουμε;",14,TEXT,true),4);
   for(ProjectBook.Project project:book.projects){
    LinearLayout c=card(body);
@@ -136,6 +178,12 @@ public final class MainActivity extends Activity {
   button(body,"+ Νέο έργο",false,this::newProject);
   button(body,"Αντίγραφο ασφαλείας έργων",false,this::exportBook);
   button(body,"Επαναφορά αντιγράφου έργων",false,this::importBook);
+ }
+ private void chooseAndOpen(){
+  String[] names=new String[book.projects.size()];
+  for(int i=0;i<names.length;i++)names[i]=book.projects.get(i).name;
+  java.util.ArrayList<ProjectBook.Project> rows=new java.util.ArrayList<>(book.projects);
+  new AlertDialog.Builder(this).setTitle("Συνέχεια έργου").setItems(names,(d,i)->continueProject(rows.get(i))).setNegativeButton("Κλείσιμο",null).show();
  }
  private String continuation(ProjectBook.Project p){
   return "Συνέχισε το έργο "+p.name+" από το τελευταίο πραγματικό checkpoint της παρούσας συνομιλίας. Διαχειρίσου εσύ τον σχεδιασμό, την υλοποίηση και το QA με τα διαθέσιμα εργαλεία. Στο τέλος δώσε μία συγκεκριμένη επόμενη ενέργεια ή ένα κουμπί συνέχειας για να το ενεργοποιήσω εγώ. Μην θεωρήσεις εκκρεμή ή ανεπιβεβαίωτη εργασία ολοκληρωμένη.";
@@ -342,5 +390,6 @@ public final class MainActivity extends Activity {
  }
  private void layoutHelp(){new AlertDialog.Builder(this).setTitle("Διαιρεμένη οθόνη").setMessage("Το MusicPanel ζητά από το Android να ανοίξει τη συνομιλία σε διαιρεμένη οθόνη. Αν το Android ανοίξει πλήρη οθόνη ή βάλει το panel πάνω, άνοιξε τις πρόσφατες εφαρμογές, ξεκίνησε τη διαιρεμένη οθόνη από το ChatGPT και επίλεξε MusicPanel ως δεύτερη εφαρμογή. Σύρε τον διαχωριστή ώστε το ChatGPT να έχει περίπου τα 2/3 πάνω και το panel το 1/3 κάτω. Η σειρά και η αναλογία ελέγχονται από το Android. Η συνέχεια γίνεται χειροκίνητα.").setPositiveButton("Εντάξει",null).show();}
  private void openDemo(){Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(DEMO_PACKAGE,DEMO_PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);try{startActivity(i);}catch(RuntimeException e){toast("Δεν βρέθηκε το Action Cards");}}
- @Override public void onMultiWindowModeChanged(boolean active,Configuration c){super.onMultiWindowModeChanged(active,c);if(body!=null)render();}
+ @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);scheduleLayoutCheck();}
+ @Override public void onMultiWindowModeChanged(boolean active,Configuration c){super.onMultiWindowModeChanged(active,c);if(body!=null){showManagement=false;render();scheduleLayoutCheck();}}
 }

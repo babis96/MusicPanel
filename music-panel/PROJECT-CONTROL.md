@@ -24,3 +24,6 @@ Previous debug APKs have different signing certificates; Android cannot update t
 
 ### Local signing alternative
 If repository secret is absent, CI exports explicitly non-installation build input plus Android SDK apksigner tool; the private key stays outside GitHub. Distribution APK is re-signed locally with the pinned certificate and verified before delivery. No ephemeral-debug APK is published as the normal distribution. Future local signing requires access to the same privately retained PKCS12.
+
+## 2.7 UX-006–010
+Measure own current/max task bounds on API 30+, compare vertical span to full task bounds (estimated, not neighbour visibility). Accept lower-positioned portrait-like window 28–38%; detect top, side, ambiguous, full, small, large. API 26–29 remains unknown. No divider control or inspection of other app. Layout listener and configuration changes re-evaluate without polling, automatic compact view on valid layout, in-app coach otherwise; settings remain reachable for recovery. No claims of actual ChatGPT presence or exact ratio. 15 geometry checks in CI. Existing storage/package and signer gate unchanged. Physical device verification required.

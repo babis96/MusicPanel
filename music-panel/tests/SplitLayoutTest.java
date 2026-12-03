@@ -1,0 +1,23 @@
+package gr.musicpanel.app;
+public final class SplitLayoutTest {
+ static void check(boolean b){if(!b)throw new AssertionError();}
+ static SplitLayout m(int y,int h){return SplitLayout.measure(true,0,y,1080,h,0,0,1080,2400);}
+ public static void main(String[] args){
+  check(m(1600,800).state==SplitLayout.State.READY);
+  check(m(1728,672).state==SplitLayout.State.READY);
+  check(m(1488,912).state==SplitLayout.State.READY);
+  check(m(1729,671).state==SplitLayout.State.SMALL);
+  check(m(1487,913).state==SplitLayout.State.LARGE);
+  check(m(1200,1200).state==SplitLayout.State.LARGE);
+  check(m(0,800).state==SplitLayout.State.TOP);
+  check(m(600,800).state==SplitLayout.State.UNKNOWN);
+  check(m(0,2400).state==SplitLayout.State.UNKNOWN);
+  check(m(1600,0).state==SplitLayout.State.UNKNOWN);
+  check(m(1800,800).state==SplitLayout.State.UNKNOWN);
+  check(SplitLayout.measure(true,1600,0,800,1080,0,0,2400,1080).state==SplitLayout.State.SIDE);
+  check(SplitLayout.measure(false,0,0,1080,2400,0,0,1080,2400).state==SplitLayout.State.FULL);
+  check(SplitLayout.measure(true,0,1630,1080,800,0,30,1080,2400).percent==33);
+  check(m(1600,800).key().equals("READY:33"));
+  System.out.println("PASS: 15 split geometry, bounds, orientation and threshold checks");
+ }
+}

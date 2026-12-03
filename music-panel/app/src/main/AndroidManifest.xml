@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <queries><package android:name="gr.actioncarddemo.app"/></queries>
  <application android:allowBackup="false" android:label="${panelLabel}" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/panel_icon" android:resizeableActivity="true">
-  <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+  <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
   </activity>
