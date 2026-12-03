@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
  private boolean blocked,writeFailed;
  private String storedRaw="";
  private static final Object STORE_LOCK=new Object();
+ private static final int EXPORT_BOOK=710;
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(12));return d;}
  private TextView text(String value,int sp,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(sp);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
@@ -115,6 +116,7 @@ public final class MainActivity extends Activity {
    if(!p.repo.isEmpty())button(body,"Αποθετήριο / GitHub Actions",false,()->repository(p));
    button(body,"+ Νέο έργο",false,this::newProject);
   }
+  button(body,"Αντίγραφο ασφαλείας έργων",false,this::exportBook);
   button(body,"Διάταξη διαιρεμένης οθόνης",false,this::layoutHelp);
   button(body,"Άνοιγμα Action Cards (δοκιμή)",false,this::openDemo);
  }
@@ -196,6 +198,31 @@ public final class MainActivity extends Activity {
  private void copy(String value){if(value.trim().isEmpty()){toast("Δεν υπάρχει κείμενο");return;}ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("MusicPanel",value));toast("Αντιγράφηκε — επικόλληση από εσένα");}}
  private void share(String value){if(value.length()>180000){toast("Μεγάλο ιστορικό — χρησιμοποίησε αντιγραφή ανά τμήμα");return;}Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,value);try{startActivity(Intent.createChooser(i,"Κοινοποίηση από MusicPanel"));}catch(RuntimeException e){toast("Η κοινοποίηση απέτυχε");}}
  private void repository(ProjectBook.Project p){if(!p.repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")){toast("Χρησιμοποίησε owner/repo");return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+p.repo+"/actions")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}}
+ private void exportBook(){
+  new AlertDialog.Builder(this).setTitle("Αντίγραφο ασφαλείας").setMessage("Εξάγει τα έργα, τις εργασίες και το ιστορικό σε αναγνώσιμο αρχείο κειμένου χωρίς κρυπτογράφηση. Διάλεξε ασφαλή θέση. Η επαναφορά από το αρχείο δεν υποστηρίζεται ακόμη.").setNegativeButton("Άκυρο",null).setPositiveButton("Επιλογή αρχείου",(d,i)->{
+   Intent target=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"MusicPanel-projects.properties");
+   try{startActivityForResult(target,EXPORT_BOOK);}catch(RuntimeException e){toast("Δεν είναι διαθέσιμη η επιλογή αρχείου");}
+  }).show();
+ }
+ @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+  super.onActivityResult(requestCode,resultCode,data);
+  if(requestCode!=EXPORT_BOOK||resultCode!=RESULT_OK||data==null||data.getData()==null)return;
+  final Uri dest=data.getData();
+  final String snapshot;
+  synchronized(STORE_LOCK){
+   if(writeFailed){toast("Επανεκκίνησε πρώτα την εφαρμογή");return;}
+   reloadIfChanged();if(blocked){render();toast("Μη διαθέσιμη αποθήκευση");return;}
+   snapshot=book.encode();
+  }
+  new Thread(()->{
+   boolean ok=false;
+   try(java.io.OutputStream out=getContentResolver().openOutputStream(dest,"wt")){
+    if(out==null)throw new java.io.IOException("No stream");
+    out.write(snapshot.getBytes(java.nio.charset.StandardCharsets.UTF_8));out.flush();ok=true;
+   }catch(java.io.IOException|RuntimeException ignored){}
+   final boolean success=ok;runOnUiThread(()->{if(!isDestroyed())toast(success?"Το αντίγραφο αποθηκεύτηκε":"Αποτυχία εξαγωγής — έλεγξε το αρχείο");});
+  },"musicpanel-export").start();
+ }
  private void layoutHelp(){new AlertDialog.Builder(this).setTitle("Διαιρεμένη οθόνη").setMessage("Άνοιξε τις πρόσφατες εφαρμογές του Android, επίλεξε διαιρεμένη οθόνη και τη δεύτερη εφαρμογή. Σύρε τον διαχωριστή για αναλογία περίπου 1/3 – 2/3. Η συνέχεια στο ChatGPT γίνεται χειροκίνητα.").setPositiveButton("Εντάξει",null).show();}
  private void openDemo(){Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(DEMO_PACKAGE,DEMO_PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);try{startActivity(i);}catch(RuntimeException e){toast("Δεν βρέθηκε το Action Cards");}}
  @Override public void onMultiWindowModeChanged(boolean active,Configuration c){super.onMultiWindowModeChanged(active,c);if(body!=null)render();}
