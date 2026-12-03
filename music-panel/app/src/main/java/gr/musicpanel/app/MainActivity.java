@@ -26,7 +26,9 @@ public final class MainActivity extends Activity {
  private ProjectBook book;
  private LinearLayout root,body;
  private TextView header;
- private boolean blocked;
+ private boolean blocked,writeFailed;
+ private String storedRaw="";
+ private static final Object STORE_LOCK=new Object();
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(12));return d;}
  private TextView text(String value,int sp,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(sp);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
@@ -38,38 +40,56 @@ public final class MainActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   prefs=getSharedPreferences("project_control",MODE_PRIVATE);
-  try{book=ProjectBook.decode(prefs.getString(KEY,""));}catch(RuntimeException e){blocked=true;book=new ProjectBook();}
+  reload();
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
   root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
   add(root,text("MusicPanel · Τοπικός χώρος έργων",12,MUTED,false),2);
   body=column();add(root,body,4);setContentView(scroll);render();if(state==null)receiveShare(getIntent());
  }
- @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receiveShare(intent);}
+ @Override protected void onResume(){super.onResume();if(body!=null&&!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}receiveShare(intent);}
+ private void reload(){
+  try{String raw=prefs.getString(KEY,"");ProjectBook loaded=ProjectBook.decode(raw);book=loaded;storedRaw=raw;blocked=false;}
+  catch(RuntimeException e){blocked=true;book=new ProjectBook();}
+ }
+ private boolean reloadIfChanged(){
+  try{if(!blocked&&storedRaw.equals(prefs.getString(KEY,"")))return false;}catch(RuntimeException ignored){}
+  reload();return true;
+ }
  private void receiveShare(Intent intent){
   if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction())||!"text/plain".equals(intent.getType()))return;
   String incoming=intent.getStringExtra(Intent.EXTRA_TEXT);
   if(incoming==null||incoming.trim().isEmpty()||incoming.length()>ProjectBook.MAX_TEXT){toast("Μη έγκυρο κείμενο ή υπέρβαση ορίου");return;}
   if(blocked||book.projects.isEmpty()){toast("Δημιούργησε πρώτα ένα έργο και κοινοποίησε ξανά");return;}
-  String[] names=new String[book.projects.size()];for(int i=0;i<names.length;i++)names[i]=book.projects.get(i).name;
+  String expected=storedRaw;
+  String[] names=new String[book.projects.size()],ids=new String[names.length];for(int i=0;i<names.length;i++){names[i]=book.projects.get(i).name;ids[i]=book.projects.get(i).id;}
   new AlertDialog.Builder(this).setTitle("Εισαγωγή κειμένου — επίλεξε έργο").setItems(names,(d,i)->{
-   String id=book.projects.get(i).id;
+   String id=ids[i];
    LinearLayout l=dialogForm();EditText preview=field(l,"Προεπισκόπηση (μη επαληθευμένο αποτέλεσμα)",incoming,true,ProjectBook.MAX_TEXT);
    AlertDialog confirm=new AlertDialog.Builder(this).setTitle("Αποθήκευση στο "+names[i]).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Καταγραφή",null).create();
-   confirm.setOnShowListener(v->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{book.select(id);book.record(book.active(),"NOT VERIFIED",val(preview),System.currentTimeMillis());}))confirm.dismiss();}));confirm.show();
+   confirm.setOnShowListener(v->confirm.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(id);book.record(book.active(),"NOT VERIFIED",val(preview),System.currentTimeMillis());}))confirm.dismiss();}));confirm.show();
   }).setNegativeButton("Άκυρο",null).show();
  }
- private boolean save(Runnable change){
-  if(blocked)return false;
-  String before=book.encode();
-  try{change.run();String after=book.encode();if(after.length()>6000000)throw new IllegalArgumentException("Όριο τοπικής αποθήκευσης");
-   if(!prefs.edit().putString(KEY,after).commit())throw new IllegalStateException("Αποτυχία αποθήκευσης");
+ private boolean saveAt(String expected,Runnable change){
+  synchronized(STORE_LOCK){
+   if(writeFailed){toast("Αποτυχία εγγραφής — επανεκκίνησε την εφαρμογή");return false;}
+   boolean changed=reloadIfChanged();
+   if(blocked){render();return false;}
+   if(changed||!storedRaw.equals(expected)){render();toast("Τα δεδομένα άλλαξαν. Κλείσε και άνοιξε ξανά τη φόρμα.");return false;}
+   String before=storedRaw;
+   try{
+    change.run();String after=book.encode();
+    if(after.length()>6000000)throw new IllegalArgumentException("Όριο τοπικής αποθήκευσης");
+    if(!prefs.edit().putString(KEY,after).commit()){writeFailed=true;blocked=true;throw new IllegalStateException("Αποτυχία εγγραφής — απαιτείται επανεκκίνηση");}
+    storedRaw=after;
+   }catch(RuntimeException e){book=ProjectBook.decode(before);render();toast(e.getMessage()==null?"Η αλλαγή δεν αποθηκεύτηκε":e.getMessage());return false;}
    render();return true;
-  }catch(RuntimeException e){book=ProjectBook.decode(before);render();toast(e.getMessage()==null?"Η αλλαγή δεν αποθηκεύτηκε":e.getMessage());return false;}
+  }
  }
  private void render(){
   boolean compact=isInMultiWindowMode();root.setPadding(dp(compact?8:16),dp(8),dp(compact?8:16),dp(12));header.setTextSize(compact?16:21);
   body.removeAllViews();
-  if(blocked){add(body,text("Η αποθήκευση δεν διαβάζεται. Δεν έγιναν αλλαγές. Τα αρχικά δεδομένα παραμένουν.",15,TEXT,true),8);return;}
+  if(blocked){add(body,text("Η αποθήκευση δεν είναι διαθέσιμη. Οι νέες εγγραφές έχουν αποκλειστεί. Επανεκκίνησε την εφαρμογή.",15,TEXT,true),8);return;}
   ProjectBook.Project p=book.active();
   add(body,text("Έργα: "+book.projects.size(),13,MUTED,false),4);
   if(p==null){button(body,"Δημιουργία πρώτου έργου",true,this::newProject);}
@@ -112,50 +132,56 @@ public final class MainActivity extends Activity {
  }
  private String val(EditText e){return e.getText().toString();}
  private void newProject(){
+  String expected=storedRaw;
   LinearLayout l=dialogForm();EditText name=field(l,"Όνομα έργου","",false,120);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Νέο έργο").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Δημιουργία",null).create();
-  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->book.add(val(name)))){d.dismiss();edit(book.active());}}));d.show();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->book.add(val(name)))){d.dismiss();edit(book.active());}}));d.show();
  }
  private void chooseProject(){
-  String[] names=new String[book.projects.size()];for(int i=0;i<names.length;i++)names[i]=book.projects.get(i).name;
-  new AlertDialog.Builder(this).setTitle("Επιλογή έργου").setItems(names,(d,i)->{String id=book.projects.get(i).id;save(()->book.select(id));}).setNegativeButton("Κλείσιμο",null).show();
+  String expected=storedRaw;
+  String[] names=new String[book.projects.size()],ids=new String[names.length];for(int i=0;i<names.length;i++){names[i]=book.projects.get(i).name;ids[i]=book.projects.get(i).id;}
+  new AlertDialog.Builder(this).setTitle("Επιλογή έργου").setItems(names,(d,i)->{String id=ids[i];saveAt(expected,()->book.select(id));}).setNegativeButton("Κλείσιμο",null).show();
  }
  private void edit(ProjectBook.Project p){
+  String expected=storedRaw;
   LinearLayout l=dialogForm();
   EditText name=field(l,"Όνομα",p.name,false,120),goal=field(l,"Στόχος / απαιτήσεις",p.goal,true,ProjectBook.MAX_TEXT),repo=field(l,"GitHub (owner/repo)",p.repo,false,200),tasks=field(l,"Εργασίες / εκκρεμότητες",p.tasks,true,ProjectBook.MAX_TEXT),next=field(l,"Επόμενο prompt ή ενέργεια",p.next,true,ProjectBook.MAX_TEXT);
   Spinner phase=choice(l,"Φάση",ProjectBook.PHASES,p.phase);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Επεξεργασία έργου").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
-  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->book.edit(book.active(),val(name),val(goal),val(repo),val(tasks),val(next),(String)phase.getSelectedItem())))d.dismiss();}));d.show();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.edit(book.active(),val(name),val(goal),val(repo),val(tasks),val(next),(String)phase.getSelectedItem());}))d.dismiss();}));d.show();
  }
  private void tasks(ProjectBook.Project p){
+  String expected=storedRaw;
   java.util.ArrayList<ProjectBook.Task> rows=book.ordered(p);
   String[] names=new String[rows.size()+1];names[0]="+ Νέα εργασία";
   for(int i=0;i<rows.size();i++){ProjectBook.Task t=rows.get(i);names[i+1]=t.priority+" · "+t.state+"\n"+t.title;}
-  new AlertDialog.Builder(this).setTitle("Εργασίες · "+p.name).setItems(names,(d,i)->taskEditor(p,i==0?null:rows.get(i-1))).setNegativeButton("Κλείσιμο",null).show();
+  new AlertDialog.Builder(this).setTitle("Εργασίες · "+p.name).setItems(names,(d,i)->taskEditor(p,i==0?null:rows.get(i-1),expected)).setNegativeButton("Κλείσιμο",null).show();
  }
- private void taskEditor(ProjectBook.Project p,ProjectBook.Task t){
+ private void taskEditor(ProjectBook.Project p,ProjectBook.Task t,String expected){
   LinearLayout l=dialogForm();EditText name=field(l,"Εργασία",t==null?"":t.title,false,160);
   Spinner priority=choice(l,"Προτεραιότητα",ProjectBook.PRIORITIES,t==null?"P2":t.priority);
   Spinner state=choice(l,"Κατάσταση",ProjectBook.TASK_STATES,t==null?ProjectBook.TASK_STATES[0]:t.state);
   EditText note=field(l,"Σημείωση / τεκμηρίωση",t==null?"":t.note,true,1000);
   String id=t==null?null:t.id;
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Εργασία · "+p.name).setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Αποθήκευση",null).create();
-  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{book.select(p.id);book.putTask(book.active(),id,val(name),(String)priority.getSelectedItem(),(String)state.getSelectedItem(),val(note));}))d.dismiss();}));d.show();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.putTask(book.active(),id,val(name),(String)priority.getSelectedItem(),(String)state.getSelectedItem(),val(note));}))d.dismiss();}));d.show();
  }
  private void draft(ProjectBook.Project p){
+  String expected=storedRaw;
   LinearLayout l=dialogForm();EditText preview=field(l,"Επεξεργάσιμο προσχέδιο · δεν αποστέλλεται αυτόματα",book.draft(p),true,ProjectBook.MAX_TEXT);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Προετοιμασία prompt").setView(wrap(l)).setNegativeButton("Άκυρο",null).setNeutralButton("Αντιγραφή",null).setPositiveButton("Αποθήκευση",null).create();
   d.setOnShowListener(v->{
    d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(x->copy(val(preview)));
-   d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{book.select(p.id);book.active().next=ProjectBook.clean(val(preview),ProjectBook.MAX_TEXT);}))d.dismiss();});
+   d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);book.active().next=ProjectBook.clean(val(preview),ProjectBook.MAX_TEXT);}))d.dismiss();});
   });d.show();
  }
  private void record(ProjectBook.Project p){
+  String expected=storedRaw;
   LinearLayout l=dialogForm();Spinner result=choice(l,"Αποτέλεσμα (δική σου καταγραφή)",ProjectBook.RESULTS,"NOT VERIFIED");
   EditText note=field(l,"Τεκμηρίωση / επικόλληση αποτελέσματος","",true,ProjectBook.MAX_TEXT);
   EditText next=field(l,"Επόμενη ενέργεια",p.next,true,ProjectBook.MAX_TEXT);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Νέος κύκλος ΤΒ / QA").setView(wrap(l)).setNegativeButton("Άκυρο",null).setPositiveButton("Καταγραφή",null).create();
-  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(save(()->{ProjectBook.Project a=book.active();book.record(a,(String)result.getSelectedItem(),val(note),System.currentTimeMillis());a.next=ProjectBook.clean(val(next),ProjectBook.MAX_TEXT);}))d.dismiss();}));d.show();
+  d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{if(saveAt(expected,()->{book.select(p.id);ProjectBook.Project a=book.active();book.record(a,(String)result.getSelectedItem(),val(note),System.currentTimeMillis());a.next=ProjectBook.clean(val(next),ProjectBook.MAX_TEXT);}))d.dismiss();}));d.show();
  }
  private String fullHistory(ProjectBook.Project p){
   StringBuilder out=new StringBuilder("Έργο: "+p.name+"\n");
