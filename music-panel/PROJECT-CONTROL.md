@@ -15,3 +15,6 @@ Main screen offers direct user-initiated opening of a project's confirmed conver
 
 ## 2.4
 Explicit paste-link button validates a clipboard URL only when tapped. Query/fragment are removed after strict origin validation. Confirm and open on initial setup; existing project opens its current chat on one tap. Older linked conversations can be reactivated in their original project, without duplicates. Optional copy-and-open actions for continuation and handoff do not send text or inspect another app. No new permissions or GitHub integration. Private chat IDs remain local. Device acceptance pending.
+
+## 2.5 — restore split-screen launch
+All user-initiated conversation launches and handoff home launch request Android adjacent multi-window using ACTION_VIEW with NEW_TASK | LAUNCH_ADJACENT. Restores the previous visual companion launch approach without controlling another app. Android and target activity decide actual launch mode, ordering and divider; layout help is visible on the main screen. Existing project storage, package and conversation validation unchanged. Physical device verification required.

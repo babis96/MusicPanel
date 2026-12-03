@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
    LinearLayout c=card(body);
    boolean linked=!book.currentChat(project).isEmpty();
    button(c,project.name,true,()->continueProject(project));
-   add(c,text(linked?"Άνοιγμα ενεργής συνομιλίας":"Πρώτη σύνδεση συνομιλίας",12,MUTED,false),3);
+   add(c,text(linked?"Άνοιγμα σε διαιρεμένη οθόνη":"Πρώτη σύνδεση συνομιλίας",12,MUTED,false),3);
   }
   if(p!=null){
    LinearLayout c=card(body);
@@ -119,6 +119,7 @@ public final class MainActivity extends Activity {
    if(!book.currentChat(p).isEmpty())button(c,"Αντιγραφή εντολής και άνοιγμα",false,()->{if(copyText(continuation(p)))openChat(book.currentChat(p));});
    button(c,"Μεταφορά σε νέα συνομιλία",false,()->handoffDialog(p));
   }
+  button(body,"Διάταξη οθόνης",false,this::layoutHelp);
   button(body,showManagement?"Απόκρυψη διαχείρισης":"Ρυθμίσεις και ιστορικό",false,()->{showManagement=!showManagement;render();});
   if(!showManagement)return;
   if(p!=null){
@@ -134,7 +135,6 @@ public final class MainActivity extends Activity {
   }
   button(body,"+ Νέο έργο",false,this::newProject);
   button(body,"Αντίγραφο ασφαλείας έργων",false,this::exportBook);
-  button(body,"Διάταξη διαιρεμένης οθόνης",false,this::layoutHelp);
  }
  private String continuation(ProjectBook.Project p){
   return "Συνέχισε το έργο "+p.name+" από το τελευταίο πραγματικό checkpoint της παρούσας συνομιλίας. Διαχειρίσου εσύ τον σχεδιασμό, την υλοποίηση και το QA με τα διαθέσιμα εργαλεία. Στο τέλος δώσε μία συγκεκριμένη επόμενη ενέργεια ή ένα κουμπί συνέχειας για να το ενεργοποιήσω εγώ. Μην θεωρήσεις εκκρεμή ή ανεπιβεβαίωτη εργασία ολοκληρωμένη.";
@@ -212,7 +212,12 @@ public final class MainActivity extends Activity {
   }catch(RuntimeException e){toast("Το πρόχειρο δεν περιέχει έγκυρη ιδιωτική διεύθυνση");}
  }
  private void openChat(String input){
-  try{String url=ProjectBook.chatUrl(input);startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(RuntimeException e){toast("Δεν ήταν δυνατό το άνοιγμα της συνομιλίας");}
+  try{String url=ProjectBook.chatUrl(input);openAdjacent(url);}catch(RuntimeException e){toast("Δεν ήταν δυνατό το άνοιγμα της συνομιλίας");}
+ }
+ private void openAdjacent(String url){
+  Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse(url));
+  intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
+  startActivity(intent);
  }
  private void handoffDialog(ProjectBook.Project p){
   LinearLayout l=dialogForm();
@@ -222,7 +227,7 @@ public final class MainActivity extends Activity {
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Μεταφορά έργου").setView(wrap(l)).setNegativeButton("Κλείσιμο",null).create();
   button(l,"Αντιγραφή σύνοψης και άνοιγμα ChatGPT",true,()->{
    if(!copyText(handoff))return;
-   try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/")));}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}
+   try{openAdjacent("https://chatgpt.com/");}catch(RuntimeException e){toast("Δεν υπάρχει διαθέσιμη εφαρμογή");}
   });
   button(l,"Σύνδεση νέας συνομιλίας",false,()->{d.dismiss();linkDialog(p,"");});
   d.show();
@@ -303,7 +308,7 @@ public final class MainActivity extends Activity {
    final boolean success=ok;runOnUiThread(()->{if(!isDestroyed())toast(success?"Το αντίγραφο αποθηκεύτηκε":"Αποτυχία εξαγωγής — έλεγξε το αρχείο");});
   },"musicpanel-export").start();
  }
- private void layoutHelp(){new AlertDialog.Builder(this).setTitle("Διαιρεμένη οθόνη").setMessage("Άνοιξε τις πρόσφατες εφαρμογές του Android, επίλεξε διαιρεμένη οθόνη και τη δεύτερη εφαρμογή. Σύρε τον διαχωριστή για αναλογία περίπου 1/3 – 2/3. Η συνέχεια στο ChatGPT γίνεται χειροκίνητα.").setPositiveButton("Εντάξει",null).show();}
+ private void layoutHelp(){new AlertDialog.Builder(this).setTitle("Διαιρεμένη οθόνη").setMessage("Το MusicPanel ζητά από το Android να ανοίξει τη συνομιλία σε διαιρεμένη οθόνη. Αν το Android ανοίξει πλήρη οθόνη ή βάλει το panel πάνω, άνοιξε τις πρόσφατες εφαρμογές, ξεκίνησε τη διαιρεμένη οθόνη από το ChatGPT και επίλεξε MusicPanel ως δεύτερη εφαρμογή. Σύρε τον διαχωριστή ώστε το ChatGPT να έχει περίπου τα 2/3 πάνω και το panel το 1/3 κάτω. Η σειρά και η αναλογία ελέγχονται από το Android. Η συνέχεια γίνεται χειροκίνητα.").setPositiveButton("Εντάξει",null).show();}
  private void openDemo(){Intent i=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(DEMO_PACKAGE,DEMO_PACKAGE+".MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);try{startActivity(i);}catch(RuntimeException e){toast("Δεν βρέθηκε το Action Cards");}}
  @Override public void onMultiWindowModeChanged(boolean active,Configuration c){super.onMultiWindowModeChanged(active,c);if(body!=null)render();}
 }
