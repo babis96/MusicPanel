@@ -1,0 +1,2 @@
+# Action Cards demo
+Standalone Android visual prototype of three supplied action-card examples. Greek text, white cards, black pill buttons, scrolling and split-screen support. The third action label is an illustrative completion because the screenshot crops it. All clicks display local feedback only. No chat integration, external app control, permissions, network or background services. Separate application ID gr.actioncarddemo.app; no modifications to MyMusic or MusicPanel.
