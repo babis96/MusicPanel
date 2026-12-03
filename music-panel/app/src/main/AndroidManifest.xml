@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
- <queries><package android:name="com.mymusicapp"/></queries>
+ <queries><package android:name="gr.actioncarddemo.app"/></queries>
  <application android:allowBackup="false" android:label="MusicPanel" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@drawable/panel_icon" android:resizeableActivity="true">
   <activity android:name=".MainActivity" android:exported="true">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
