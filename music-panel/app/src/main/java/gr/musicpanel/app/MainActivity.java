@@ -1,3 +1,4 @@
+
 package gr.musicpanel.app;
 
 import android.app.Activity;
@@ -88,7 +89,7 @@ public final class MainActivity extends Activity {
   viewport.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot)scheduleLayoutCheck();});
   render();scheduleLayoutCheck();if(state==null)receiveShare(getIntent());
  }
- @Override protected void onResume(){super.onResume();if(body!=null&&!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}}
+ @Override protected void onResume(){  super.onResume();  if(body!=null&&!CompanionTapConfig.isAccessibilityServiceEnabled(this)){   new AlertDialog.Builder(this)    .setTitle("Ενεργοποίηση αυτόματου πατήματος")    .setMessage("Η αυτόματη ανίχνευση απαιτεί Android 11 ή νεότερο και την ενεργοποίηση του MusicPanel στις Ρυθμίσεις > Προσβασιμότητα. Η υπηρεσία πατά μόνο στην εφαρμογή ChatGPT όταν το μπλε κουμπί διακοπής έχει εξαφανιστεί και εμφανίζεται το σκούρο κουμπί.")    .setPositiveButton("Άνοιγμα ρυθμίσεων",(dialog,which)->startActivity(CompanionTapConfig.accessibilitySettingsIntent()))    .setNegativeButton("Αργότερα",null)    .show();  }  if(body!=null&&!writeFailed){   synchronized(STORE_LOCK){reloadIfChanged();}   render();  } }
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}receiveShare(intent);}
  private void reload(){
   try{String raw=prefs.getString(KEY,"");ProjectBook loaded=ProjectBook.decode(raw);book=loaded;storedRaw=raw;blocked=false;}
