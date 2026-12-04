@@ -37,6 +37,7 @@ public final class CompanionTapService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean scanPending;
     private boolean tapLatched;
+    private boolean tapDispatchPending;
     private int missesAfterTap;
 
     private final Runnable scanLoop = new Runnable() {
@@ -183,7 +184,7 @@ public final class CompanionTapService extends AccessibilityService {
             return;
         }
         missesAfterTap = 0;
-        if (tapLatched) return;
+        if (tapLatched || tapDispatchPending) return;
 
         float x = button.centerX;
         float y = button.centerY;
@@ -192,13 +193,21 @@ public final class CompanionTapService extends AccessibilityService {
         GestureDescription gesture = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(tapPath, 0, 80))
                 .build();
+        tapDispatchPending = true;
         boolean dispatched = dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription gestureDescription) {
+                tapDispatchPending = false;
                 tapLatched = true;
             }
-            @Override public void onCancelled(GestureDescription gestureDescription) { }
+            @Override public void onCancelled(GestureDescription gestureDescription) {
+                tapDispatchPending = false;
+                tapLatched = false;
+            }
         }, handler);
-        if (dispatched) tapLatched = true;
+        if (!dispatched) {
+            tapDispatchPending = false;
+            tapLatched = false;
+        }
     }
 
     private Status inspectStatus(Bitmap b, int x1, int y1, int x2, int y2) {
@@ -299,4 +308,3 @@ public final class CompanionTapService extends AccessibilityService {
         }
     }
 }
-
