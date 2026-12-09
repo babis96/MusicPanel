@@ -23,13 +23,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Companion-panel watcher (3.3).
+ * Companion-panel watcher (3.4).
  *
  * Candidates are the dark, wide, filled buttons the chat shows after an answer. They come from two sources that are merged:
  *  - the accessibility tree (clickable nodes with a label), and
  *  - the screenshot (the original 3.0 pixel search for dark wide pills; the label is read from any text node under it).
  * A button is tapped only by AutoTapEngine: after a finished answer, when exactly ONE new matching button appeared.
  * It stops (instead of guessing) on ambiguity, on an unconfirmed tap, and at the tap cap. Labels such as Send/Delete/Pay are never tapped.
+ * While the chat is answering (and for 4 s after), the chat is scrolled down by swiping above the composer so the new button comes into view.
  * Screenshots need Android 11/API 30+. lastStatus is published for the main screen.
  */
 public final class CompanionTapService extends AccessibilityService {
@@ -37,11 +38,13 @@ public final class CompanionTapService extends AccessibilityService {
     public static final String KEY_ENABLED = "auto_tap_enabled";
     public static final String KEY_TARGET_PACKAGE = "target_package";
     public static final String KEY_CAP = "auto_tap_cap";
+    public static final String KEY_SCROLL = "auto_scroll";
     public static volatile boolean connected;
     public static volatile String lastStatus = "";
     private static final long SLOW_SCAN_MS = 1200L;
     private static final long FAST_SCAN_MS = 600L;
     private static final int MAX_NODES = 2500;
+    private static final long SCROLL_GRACE_MS = 4000L;
     private static final String UNLABELED = "κουμπί χωρίς κείμενο";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -51,6 +54,8 @@ public final class CompanionTapService extends AccessibilityService {
     private boolean wasOn;
     private long lastHash;
     private long scanDelay = SLOW_SCAN_MS;
+    private long scrollUntil;
+    private int scrolls;
     private String shotInfo = "-";
 
     private final Runnable scanLoop = new Runnable() {
@@ -128,6 +133,8 @@ public final class CompanionTapService extends AccessibilityService {
         engine.reset();
         tapDispatchPending = false;
         lastHash = 0;
+        scrollUntil = 0;
+        scrolls = 0;
     }
 
     private void stopAuto(String why) {
@@ -232,6 +239,7 @@ public final class CompanionTapService extends AccessibilityService {
     private static final class TreeSnap {
         boolean generating, settling;
         int textNodes, treeCount, visualCount, limitBottom;
+        Rect bounds;
         final ArrayList<String> labels = new ArrayList<>();
         final ArrayList<Spot> spots = new ArrayList<>();
         final ArrayList<Item> items = new ArrayList<>();
@@ -239,6 +247,7 @@ public final class CompanionTapService extends AccessibilityService {
 
     private TreeSnap scanTree(AccessibilityWindowInfo window, Rect bounds) {
         TreeSnap t = new TreeSnap();
+        t.bounds = bounds;
         t.limitBottom = bounds.top + Math.round(bounds.height() * 0.86f);
         AccessibilityNodeInfo root;
         try { root = window.getRoot(); } catch (RuntimeException e) { return t; }
@@ -304,14 +313,23 @@ public final class CompanionTapService extends AccessibilityService {
     // --------------------------------------------------------------- decisions
 
     private void decide(TreeSnap tree, Status status) {
+        if (tapDispatchPending) return; // a gesture is still running; decide on the next scan
         boolean generating = status == Status.BLUE || tree.generating;
-        AutoTapEngine.Decision d = engine.step(generating, tree.settling, tree.labels, SystemClock.elapsedRealtime());
+        long now = SystemClock.elapsedRealtime();
+        if (generating) scrollUntil = now + SCROLL_GRACE_MS;
+        AutoTapEngine.Decision d = engine.step(generating, tree.settling, tree.labels, now);
         scanDelay = (generating || tree.settling) ? FAST_SCAN_MS : SLOW_SCAN_MS;
         lastStatus = "Ενεργό — " + (generating ? "το ChatGPT γράφει" : tree.settling ? "η οθόνη αλλάζει" : "ηρεμία")
                 + " • κουμπιά: " + tree.labels.size() + " (δέντρο " + tree.treeCount + ", οπτικά " + tree.visualCount + ")"
-                + " • πατήματα: " + engine.clicks() + "/" + engine.cap + " • screenshot: " + shotInfo;
+                + " • πατήματα: " + engine.clicks() + "/" + engine.cap + " • κύλιση: " + scrolls + " • screenshot: " + shotInfo;
+        if (d.kind == AutoTapEngine.Kind.NOTHING && now < scrollUntil
+                && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_SCROLL, true)
+                && scrollDown(tree.bounds, tree.limitBottom)) {
+            scrolls++;
+        }
         switch (d.kind) {
             case CLICK: {
+                scrollUntil = 0;
                 Spot best = null;
                 for (Spot s : tree.spots) if (s.label.equals(d.label) && (best == null || s.top > best.top)) best = s;
                 if (best == null || !tapAt(best.x, best.y)) stopAuto("δεν μπόρεσα να πατήσω το κουμπί");
@@ -331,6 +349,28 @@ public final class CompanionTapService extends AccessibilityService {
         tapPath.moveTo(x, y);
         GestureDescription gesture = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(tapPath, 0, 80))
+                .build();
+        tapDispatchPending = true;
+        boolean dispatched = dispatchGesture(gesture, new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription gestureDescription) { tapDispatchPending = false; }
+            @Override public void onCancelled(GestureDescription gestureDescription) { tapDispatchPending = false; }
+        }, handler);
+        if (!dispatched) tapDispatchPending = false;
+        return dispatched;
+    }
+
+    /** Swipes the chat content up (towards the newest text) in the area above the composer; no tap is involved. */
+    private boolean scrollDown(Rect bounds, int composerTop) {
+        if (bounds == null || tapDispatchPending) return false;
+        int x = bounds.left + Math.round(bounds.width() * 0.15f); // left text margin: away from the centered "jump to bottom" arrow
+        int yStart = Math.min(composerTop - Math.round(bounds.height() * 0.12f), bounds.bottom - 1);
+        int yEnd = bounds.top + Math.round(bounds.height() * 0.25f);
+        if (yStart - yEnd < 120) return false;
+        Path swipe = new Path();
+        swipe.moveTo(x, yStart);
+        swipe.lineTo(x, yEnd);
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(swipe, 0, 220))
                 .build();
         tapDispatchPending = true;
         boolean dispatched = dispatchGesture(gesture, new GestureResultCallback() {
@@ -454,7 +494,7 @@ public final class CompanionTapService extends AccessibilityService {
         int xEnd = right - Math.round(w * 0.035f);
         int minWidth = Math.round(w * 0.52f);
         int maxWidth = Math.round(w * 0.97f);
-        int minHeight = Math.max(12, Math.round(h * 0.018f));
+        int minHeight = Math.max(24, Math.round(h * 0.02f));
         int maxHeight = Math.max(minHeight + 1, Math.round(h * 0.105f));
         int rowW = xEnd - xStart;
         if (rowW <= 0 || yEnd <= yStart || xEnd > b.getWidth()) return found;
@@ -475,7 +515,7 @@ public final class CompanionTapService extends AccessibilityService {
             }
             int span = maxX - minX + 1;
             if (darkCount >= minWidth * 0.46f && span >= minWidth && span <= maxWidth) {
-                rows.add(new Row(y, minX, maxX));
+                rows.add(new Row(y, minX, maxX, darkCount));
             }
         }
 
@@ -485,7 +525,11 @@ public final class CompanionTapService extends AccessibilityService {
             while (j < rows.size() && rows.get(j).y <= rows.get(j - 1).y + 2) j++;
             int yTop = rows.get(i).y, yBottom = rows.get(j - 1).y;
             int boxHeight = yBottom - yTop + 1;
-            if (boxHeight >= minHeight && boxHeight <= maxHeight) {
+            long darkSum = 0, spanSum = 0;
+            for (int k = i; k < j; k++) { darkSum += rows.get(k).dark; spanSum += rows.get(k).right - rows.get(k).left + 1; }
+            // A real button is a filled dark rectangle; a bold black text line is not (fill about 0.4 vs 0.9).
+            boolean filled = spanSum > 0 && (double) darkSum / spanSum >= 0.70;
+            if (filled && boxHeight >= minHeight && boxHeight <= maxHeight) {
                 int bx1 = xEnd, bx2 = xStart;
                 for (int k = i; k < j; k++) {
                     bx1 = Math.min(bx1, rows.get(k).left);
@@ -507,8 +551,8 @@ public final class CompanionTapService extends AccessibilityService {
     private enum Status { BLUE, WHITE, UNKNOWN }
 
     private static final class Row {
-        final int y, left, right;
-        Row(int y, int left, int right) { this.y = y; this.left = left; this.right = right; }
+        final int y, left, right, dark;
+        Row(int y, int left, int right, int dark) { this.y = y; this.left = left; this.right = right; this.dark = dark; }
     }
 
     private static final class ButtonBounds {
