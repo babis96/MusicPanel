@@ -7,8 +7,20 @@ android {
   manifestPlaceholders = [panelLabel: project.hasProperty('migrationInstall') ? 'MusicPanel Next' : 'MusicPanel']
   minSdk 26
   targetSdk 34
-  versionCode 16
-  versionName '3.2'
+  versionCode 17
+  versionName '3.3'
+ }
+ signingConfigs {
+  stable {
+   storeFile file('musicpanel-stable.p12')
+   storeType 'pkcs12'
+   storePassword 'musicpanel-stable'
+   keyAlias 'musicpanel-stable'
+   keyPassword 'musicpanel-stable'
+  }
+ }
+ buildTypes {
+  debug { signingConfig signingConfigs.stable }
  }
  compileOptions {
   sourceCompatibility JavaVersion.VERSION_17

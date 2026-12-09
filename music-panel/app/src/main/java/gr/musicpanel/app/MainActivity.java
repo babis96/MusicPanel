@@ -88,7 +88,7 @@ public final class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);viewport=scroll;scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
   root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
   subtitle=text("MusicPanel · Συνέχεια έργων",12,MUTED,false);add(root,subtitle,2);
-  tapStatus=text("Αυτόματο πάτημα: …",11,MUTED,false);add(root,tapStatus,2);tapStatus.setOnClickListener(v->{CompanionTapConfig.setEnabled(this,true);toast("Αυτόματο πάτημα: επανενεργοποιήθηκε");});
+  tapStatus=text("Αυτόματο πάτημα: …",11,MUTED,false);add(root,tapStatus,2);tapStatus.setOnClickListener(v->{boolean wasOn=getSharedPreferences(CompanionTapService.PREFS,MODE_PRIVATE).getBoolean(CompanionTapService.KEY_ENABLED,false);CompanionTapConfig.setEnabled(this,!wasOn);toast(wasOn?"Αυτόματο πάτημα: σε παύση":"Αυτόματο πάτημα: ενεργό");});
   body=column();add(root,body,4);setContentView(scroll);
   viewport.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot)scheduleLayoutCheck();});
   render();scheduleLayoutCheck();if(state==null)receiveShare(getIntent());
