@@ -26,6 +26,7 @@ public final class CompanionTapConfig {
     }
 
     public static boolean isAccessibilityServiceEnabled(Context context) {
+        if (CompanionTapService.connected) return true; // the running service is the best proof
         String enabledServices = Settings.Secure.getString(
                 context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (TextUtils.isEmpty(enabledServices)) return false;
@@ -33,7 +34,10 @@ public final class CompanionTapConfig {
         TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
         splitter.setString(enabledServices);
         while (splitter.hasNext()) {
-            if (expected.equalsIgnoreCase(splitter.next())) return true;
+            String entry = splitter.next();
+            if (expected.equalsIgnoreCase(entry)) return true;
+            ComponentName parsed = ComponentName.unflattenFromString(entry); // short form: pkg/.Class
+            if (parsed != null && parsed.equals(new ComponentName(context, CompanionTapService.class))) return true;
         }
         return false;
     }

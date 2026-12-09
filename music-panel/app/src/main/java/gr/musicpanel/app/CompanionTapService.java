@@ -187,8 +187,8 @@ public final class CompanionTapService extends AccessibilityService {
 
                         if (bitmap == null) {
                             shotInfo = "κενό screenshot";
+                            lastStatus = "Ενεργό — screenshot: " + shotInfo;
                             resetIfTargetAbsent();
-                            decide(tree, Status.UNKNOWN, null);
                             return;
                         }
                         shotInfo = "ok";
@@ -200,9 +200,9 @@ public final class CompanionTapService extends AccessibilityService {
                     }
 
                     @Override public void onFailure(int errorCode) {
-                        // Never tap visually on a failed or stale capture; label mode can still work.
+                        // Never decide or tap on a failed or stale capture; the next scan retries.
                         shotInfo = "σφάλμα " + errorCode;
-                        decide(tree, Status.UNKNOWN, null);
+                        lastStatus = "Ενεργό — screenshot: " + shotInfo;
                     }
                 });
     }
@@ -230,8 +230,8 @@ public final class CompanionTapService extends AccessibilityService {
     // ------------------------------------------------------- label (tree) mode
 
     private static final class Spot {
-        final String label; final float x, y; final int top;
-        Spot(String label, float x, float y, int top) { this.label = label; this.x = x; this.y = y; this.top = top; }
+        final String label; final float x, y; final int top; final Rect rect;
+        Spot(String label, float x, float y, int top, Rect rect) { this.label = label; this.x = x; this.y = y; this.top = top; this.rect = rect; }
     }
 
     private static final class Item {
@@ -273,7 +273,7 @@ public final class CompanionTapService extends AccessibilityService {
                     it.clickable, it.enabled, it.visible, bounds.width(), minH, maxH, limitBottom)) {
                 String label = it.label.trim();
                 t.labels.add(label);
-                t.spots.add(new Spot(label, it.r.centerX(), it.r.centerY(), it.r.top));
+                t.spots.add(new Spot(label, it.r.centerX(), it.r.centerY(), it.r.top, new Rect(it.r)));
             }
         }
         return t;
@@ -408,11 +408,39 @@ public final class CompanionTapService extends AccessibilityService {
         // The pixel search only matters when the target app is opaque to accessibility (mode B).
         ButtonBounds button = null;
         boolean usable = tree != null && tree.textNodes >= MIN_TEXT_NODES;
+        // Label mode taps the primary (dark, filled) button only; outlined secondary buttons are ignored (3.2).
+        if (usable) keepDarkCandidates(frame, tree);
         if (!usable && status == Status.WHITE) {
             // Find a wide dark pill near the chat composer; choose the lowest candidate.
             button = findNearestDarkButton(frame, left, right, top, bottom);
         }
         decide(tree, status, button);
+    }
+
+    private void keepDarkCandidates(Bitmap frame, TreeSnap tree) {
+        for (int i = tree.spots.size() - 1; i >= 0; i--) {
+            if (!isDark(frame, tree.spots.get(i).rect)) {
+                tree.spots.remove(i);
+                tree.labels.remove(i);
+            }
+        }
+    }
+
+    private boolean isDark(Bitmap b, Rect r) {
+        int l = clamp(r.left + r.width() / 10, 0, b.getWidth() - 1);
+        int rt = clamp(r.right - r.width() / 10, l + 1, b.getWidth());
+        int t = clamp(r.top + r.height() / 5, 0, b.getHeight() - 1);
+        int bt = clamp(r.bottom - r.height() / 5, t + 1, b.getHeight());
+        int sx = Math.max(1, (rt - l) / 24), sy = Math.max(1, (bt - t) / 6);
+        int sampled = 0, dark = 0;
+        for (int y = t; y < bt; y += sy) {
+            for (int x = l; x < rt; x += sx) {
+                int c = b.getPixel(x, y);
+                sampled++;
+                if (Color.red(c) < 70 && Color.green(c) < 70 && Color.blue(c) < 70) dark++;
+            }
+        }
+        return sampled > 0 && dark >= sampled * 0.35;
     }
 
     private Status inspectStatus(Bitmap b, int x1, int y1, int x2, int y2) {
