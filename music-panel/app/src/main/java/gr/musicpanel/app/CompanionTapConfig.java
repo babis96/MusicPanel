@@ -15,6 +15,11 @@ public final class CompanionTapConfig {
                 .edit().putBoolean(CompanionTapService.KEY_ENABLED, enabled).apply();
     }
 
+    public static void setCap(Context context, int maxTaps) {
+        context.getSharedPreferences(CompanionTapService.PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(CompanionTapService.KEY_CAP, Math.max(1, maxTaps)).apply();
+    }
+
     public static void setTargetPackage(Context context, String packageName) {
         context.getSharedPreferences(CompanionTapService.PREFS, Context.MODE_PRIVATE)
                 .edit().putString(CompanionTapService.KEY_TARGET_PACKAGE, packageName).apply();

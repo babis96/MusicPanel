@@ -35,6 +35,9 @@ public final class MainActivity extends Activity {
  private ProjectBook book;
  private LinearLayout root,body;
  private TextView header,subtitle,ratioCaption;
+ private TextView tapStatus;
+ private final android.os.Handler tapHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+ private final Runnable tapRefresh=new Runnable(){@Override public void run(){if(tapStatus==null)return;tapStatus.setText("Αυτόματο πάτημα: "+(CompanionTapService.connected?(CompanionTapService.lastStatus.isEmpty()?"ξεκινά…":CompanionTapService.lastStatus):"η υπηρεσία δεν είναι ενεργή στην Προσβασιμότητα"));tapHandler.postDelayed(this,1500);}};
  private RatioGuide ratioBar;
  private ScrollView viewport;
  private String layoutKey="";
@@ -85,11 +88,13 @@ public final class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);viewport=scroll;scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
   root=column();scroll.addView(root);header=text("Project Control Center",20,TEXT,true);add(root,header,0);
   subtitle=text("MusicPanel · Συνέχεια έργων",12,MUTED,false);add(root,subtitle,2);
+  tapStatus=text("Αυτόματο πάτημα: …",11,MUTED,false);add(root,tapStatus,2);tapStatus.setOnClickListener(v->{CompanionTapConfig.setEnabled(this,true);toast("Αυτόματο πάτημα: επανενεργοποιήθηκε");});
   body=column();add(root,body,4);setContentView(scroll);
   viewport.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob)->{if(r-l!=orr-ol||b-t!=ob-ot)scheduleLayoutCheck();});
   render();scheduleLayoutCheck();if(state==null)receiveShare(getIntent());
  }
- @Override protected void onResume(){  super.onResume();  if(body!=null&&!CompanionTapConfig.isAccessibilityServiceEnabled(this)){   new AlertDialog.Builder(this)    .setTitle("Ενεργοποίηση αυτόματου πατήματος")    .setMessage("Android 13+: το APK εγκαταστάθηκε από το GitHub, οπότε το Android μπλοκάρει αυτή την ευαίσθητη άδεια. Πήγαινε Ρυθμίσεις > Εφαρμογές > MusicPanel > ⋮ > Allow restricted settings. Μετά γύρνα εδώ και άνοιξε Προσβασιμότητα > MusicPanel για να ενεργοποιήσεις την υπηρεσία. Απαιτείται Android 11+. Η υπηρεσία παρακολουθεί μόνο το ChatGPT και πατά το σκούρο κουμπί όταν το χειριστήριο δίπλα στο chat είναι λευκό.")    .setPositiveButton("Άνοιγμα ρυθμίσεων",(dialog,which)->startActivity(CompanionTapConfig.accessibilitySettingsIntent()))    .setNegativeButton("Αργότερα",null)    .show();  }  if(body!=null&&!writeFailed){   synchronized(STORE_LOCK){reloadIfChanged();}   render();  } }
+ @Override protected void onPause(){if(tapStatus!=null)tapHandler.removeCallbacks(tapRefresh);super.onPause();}
+ @Override protected void onResume(){  super.onResume();  if(tapStatus!=null){tapHandler.removeCallbacks(tapRefresh);tapHandler.post(tapRefresh);}  if(body!=null&&!CompanionTapConfig.isAccessibilityServiceEnabled(this)){   new AlertDialog.Builder(this)    .setTitle("Ενεργοποίηση αυτόματου πατήματος")    .setMessage("Android 13+: το APK εγκαταστάθηκε από το GitHub, οπότε το Android μπλοκάρει αυτή την ευαίσθητη άδεια. Πήγαινε Ρυθμίσεις > Εφαρμογές > MusicPanel > ⋮ > Allow restricted settings. Μετά γύρνα εδώ και άνοιξε Προσβασιμότητα > MusicPanel για να ενεργοποιήσεις την υπηρεσία. Απαιτείται Android 11+. Η υπηρεσία παρακολουθεί μόνο το ChatGPT και πατά το σκούρο κουμπί όταν το χειριστήριο δίπλα στο chat είναι λευκό.")    .setPositiveButton("Άνοιγμα ρυθμίσεων",(dialog,which)->startActivity(CompanionTapConfig.accessibilitySettingsIntent()))    .setNegativeButton("Αργότερα",null)    .show();  }  if(body!=null&&!writeFailed){   synchronized(STORE_LOCK){reloadIfChanged();}   render();  } }
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!writeFailed){synchronized(STORE_LOCK){reloadIfChanged();}render();}receiveShare(intent);}
  private void reload(){
   try{String raw=prefs.getString(KEY,"");ProjectBook loaded=ProjectBook.decode(raw);book=loaded;storedRaw=raw;blocked=false;}
