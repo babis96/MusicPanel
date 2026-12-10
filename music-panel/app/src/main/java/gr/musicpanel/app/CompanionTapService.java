@@ -23,14 +23,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Companion-panel watcher (3.4).
+ * Companion-panel watcher (3.5).
  *
  * Candidates are the dark, wide, filled buttons the chat shows after an answer. They come from two sources that are merged:
  *  - the accessibility tree (clickable nodes with a label), and
  *  - the screenshot (the original 3.0 pixel search for dark wide pills; the label is read from any text node under it).
  * A button is tapped only by AutoTapEngine: after a finished answer, when exactly ONE new matching button appeared.
  * It stops (instead of guessing) on ambiguity, on an unconfirmed tap, and at the tap cap. Labels such as Send/Delete/Pay are never tapped.
- * While the chat is answering (and for 4 s after), the chat is scrolled down by swiping above the composer so the new button comes into view.
+ * While the chat is answering (and for 4 s after), the chat's own round "jump to bottom" arrow is tapped, but only when it is visible
+ * (it exists only while the chat is not at the end), so the new button comes into view. No tap limit: it runs until stopped.
  * Screenshots need Android 11/API 30+. lastStatus is published for the main screen.
  */
 public final class CompanionTapService extends AccessibilityService {
@@ -68,7 +69,8 @@ public final class CompanionTapService extends AccessibilityService {
                     scanDelay = SLOW_SCAN_MS;
                 } else {
                     if (!wasOn) { wasOn = true; resetState(); }
-                    engine.cap = Math.max(1, getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_CAP, 30));
+                    int capPref = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_CAP, 0);
+                    engine.cap = capPref > 0 ? capPref : Integer.MAX_VALUE; // 0 / unset: no limit, runs until stopped
                     captureAndInspect();
                 }
             } catch (RuntimeException e) {
@@ -240,6 +242,8 @@ public final class CompanionTapService extends AccessibilityService {
         boolean generating, settling;
         int textNodes, treeCount, visualCount, limitBottom;
         Rect bounds;
+        boolean hasArrow;
+        float arrowX, arrowY;
         final ArrayList<String> labels = new ArrayList<>();
         final ArrayList<Spot> spots = new ArrayList<>();
         final ArrayList<Item> items = new ArrayList<>();
@@ -321,10 +325,10 @@ public final class CompanionTapService extends AccessibilityService {
         scanDelay = (generating || tree.settling) ? FAST_SCAN_MS : SLOW_SCAN_MS;
         lastStatus = "Ενεργό — " + (generating ? "το ChatGPT γράφει" : tree.settling ? "η οθόνη αλλάζει" : "ηρεμία")
                 + " • κουμπιά: " + tree.labels.size() + " (δέντρο " + tree.treeCount + ", οπτικά " + tree.visualCount + ")"
-                + " • πατήματα: " + engine.clicks() + "/" + engine.cap + " • κύλιση: " + scrolls + " • screenshot: " + shotInfo;
+                + " • πατήματα: " + engine.clicks() + (engine.cap == Integer.MAX_VALUE ? "" : "/" + engine.cap) + " • βελάκι ↓: " + (tree.hasArrow ? "ναι" : "όχι") + " • κύλιση: " + scrolls + " • screenshot: " + shotInfo;
         if (d.kind == AutoTapEngine.Kind.NOTHING && now < scrollUntil
                 && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_SCROLL, true)
-                && scrollDown(tree.bounds, tree.limitBottom)) {
+                && tree.hasArrow && tapAt(tree.arrowX, tree.arrowY)) {
             scrolls++;
         }
         switch (d.kind) {
@@ -359,28 +363,6 @@ public final class CompanionTapService extends AccessibilityService {
         return dispatched;
     }
 
-    /** Swipes the chat content up (towards the newest text) in the area above the composer; no tap is involved. */
-    private boolean scrollDown(Rect bounds, int composerTop) {
-        if (bounds == null || tapDispatchPending) return false;
-        int x = bounds.left + Math.round(bounds.width() * 0.15f); // left text margin: away from the centered "jump to bottom" arrow
-        int yStart = Math.min(composerTop - Math.round(bounds.height() * 0.12f), bounds.bottom - 1);
-        int yEnd = bounds.top + Math.round(bounds.height() * 0.25f);
-        if (yStart - yEnd < 120) return false;
-        Path swipe = new Path();
-        swipe.moveTo(x, yStart);
-        swipe.lineTo(x, yEnd);
-        GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(swipe, 0, 220))
-                .build();
-        tapDispatchPending = true;
-        boolean dispatched = dispatchGesture(gesture, new GestureResultCallback() {
-            @Override public void onCompleted(GestureDescription gestureDescription) { tapDispatchPending = false; }
-            @Override public void onCancelled(GestureDescription gestureDescription) { tapDispatchPending = false; }
-        }, handler);
-        if (!dispatched) tapDispatchPending = false;
-        return dispatched;
-    }
-
     // ------------------------------------------------------------------ pixels
 
     private void inspectFrame(Bitmap frame, Rect window, TreeSnap tree) {
@@ -402,6 +384,12 @@ public final class CompanionTapService extends AccessibilityService {
         keepDarkCandidates(frame, tree);
         tree.treeCount = tree.spots.size();
         mergeVisualButtons(tree, findDarkButtons(frame, left, right, top, bottom, tree.limitBottom));
+        // The chat's own "jump to bottom" arrow exists only while the chat is not at its end; tapping it is the safe
+        // way to follow the answer (a swipe at the end of the chat starts the app's pull-up "New chat" gesture).
+        final Bitmap shot = frame;
+        int[] arrow = JumpArrow.find((x, y) -> shot.getPixel(x, y), frame.getWidth(), frame.getHeight(),
+                left, top, right, bottom, getResources().getDisplayMetrics().density);
+        if (arrow != null) { tree.hasArrow = true; tree.arrowX = arrow[0]; tree.arrowY = arrow[1]; }
         decide(tree, status);
     }
 
