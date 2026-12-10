@@ -59,6 +59,12 @@ public final class AutoTapEngineTest {
   // 12. without resume, pre-existing buttons stay untouched (scroll/start safety)
   e = new AutoTapEngine(); k(e, false, false, L("Θ"), 0);
   for (int i = 1; i < 6; i++) eq("noresume" + i, k(e, false, false, L("Θ"), i * 1500L), N);
+  // 13. arming after the engine already started (used once the start scroll finished)
+  e = new AutoTapEngine(); k(e, false, false, L("Ι"), 0);
+  eq("armed-late-wait", k(e, false, false, L("Ι"), 1500), N);
+  e.armResume();
+  eq("armed-late-1", k(e, false, false, L("Ι"), 3000), N);
+  eq("armed-late-click", k(e, false, false, L("Ι"), 4500), C);
   // policy
   for (String ok : new String[]{"Εκτέλεση QA", "Προετοιμασία διαγνωστικών", "Ανασχεδιασμός και υλοποίηση", "Continue generating", "Display report"})
    eq("allow " + ok, AutoTapPolicy.denied(ok), false);

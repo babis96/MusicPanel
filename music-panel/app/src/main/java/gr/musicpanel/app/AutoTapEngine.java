@@ -24,7 +24,10 @@ final class AutoTapEngine {
  int clicks() { return clicks; }
  boolean awaiting() { return awaiting; }
  /** After a pause/stop and a manual resume: a button already waiting at the end of the chat is tapped once. */
- void armResume() { resumeArmed = true; }
+ void armResume() {
+  if (!started) { resumeArmed = true; return; }
+  baseline.clear(); sawGen = true; resumeSelect = true; idle = 0;
+ }
  void reset() { resumeArmed = false; resumeSelect = false; baseline.clear(); started = false; sawGen = false; awaiting = false; idle = 0; clicks = 0; awaitCount = 0; settleStreak = 0; awaitLabel = ""; }
 
  private static Map<String, Integer> count(List<String> labels) {
