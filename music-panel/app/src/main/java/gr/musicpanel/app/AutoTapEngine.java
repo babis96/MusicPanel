@@ -15,7 +15,7 @@ final class AutoTapEngine {
  static final long CONFIRM_MS = 25000;
  private static final Decision NOTHING = new Decision(Kind.NOTHING, "");
  private final Map<String, Integer> baseline = new HashMap<>();
- private boolean started, sawGen, awaiting;
+ private boolean started, sawGen, awaiting, resumeArmed, resumeSelect;
  private int idle, clicks, awaitCount, settleStreak;
  private String awaitLabel = "";
  private long awaitSince;
@@ -23,7 +23,9 @@ final class AutoTapEngine {
 
  int clicks() { return clicks; }
  boolean awaiting() { return awaiting; }
- void reset() { baseline.clear(); started = false; sawGen = false; awaiting = false; idle = 0; clicks = 0; awaitCount = 0; settleStreak = 0; awaitLabel = ""; }
+ /** After a pause/stop and a manual resume: a button already waiting at the end of the chat is tapped once. */
+ void armResume() { resumeArmed = true; }
+ void reset() { resumeArmed = false; resumeSelect = false; baseline.clear(); started = false; sawGen = false; awaiting = false; idle = 0; clicks = 0; awaitCount = 0; settleStreak = 0; awaitLabel = ""; }
 
  private static Map<String, Integer> count(List<String> labels) {
   Map<String, Integer> m = new HashMap<>();
@@ -36,11 +38,17 @@ final class AutoTapEngine {
  }
 
  /** generating: stop button seen. settling: screen text changed since previous poll. labels: one entry per candidate button. */
- Decision step(boolean generating, boolean settling, List<String> labels, long now) {
+ Decision step(boolean generating, boolean settling, List<String> labels, long now) { return step(generating, settling, labels, now, null); }
+
+ /** lowest: label of the lowest candidate on screen (only used to pick among several right after a resume). */
+ Decision step(boolean generating, boolean settling, List<String> labels, long now, String lowest) {
   Map<String, Integer> cur = count(labels);
   settleStreak = settling ? settleStreak + 1 : 0;
   boolean gen = generating || settleStreak >= 3;
-  if (!started) { adopt(cur); started = true; return NOTHING; }
+  if (!started) {
+  if (resumeArmed) { baseline.clear(); sawGen = true; resumeSelect = true; resumeArmed = false; } else adopt(cur);
+  started = true; return NOTHING;
+ }
   if (awaiting) {
    boolean gone = cur.getOrDefault(awaitLabel, 0) < awaitCount;
    if (gen || gone) {
@@ -60,10 +68,12 @@ final class AutoTapEngine {
    int d = e.getValue() - baseline.getOrDefault(e.getKey(), 0);
    if (d > 0) { extra += d; fresh = e.getKey(); }
   }
-  if (extra == 0) { sawGen = false; idle = 0; adopt(cur); return NOTHING; }
+  if (extra > 1 && resumeSelect && lowest != null && cur.containsKey(lowest)) { fresh = lowest; extra = 1; }
+ if (extra == 0) { sawGen = false; idle = 0; resumeSelect = false; adopt(cur); return NOTHING; }
   if (extra > 1) return new Decision(Kind.STOP_AMBIGUOUS, "");
   if (clicks >= cap) return new Decision(Kind.STOP_CAP, "");
-  awaiting = true; awaitLabel = fresh; awaitSince = now; awaitCount = cur.get(fresh);
+  resumeSelect = false;
+ awaiting = true; awaitLabel = fresh; awaitSince = now; awaitCount = cur.get(fresh);
   adopt(cur); sawGen = false; idle = 0;
   return new Decision(Kind.CLICK, fresh);
  }

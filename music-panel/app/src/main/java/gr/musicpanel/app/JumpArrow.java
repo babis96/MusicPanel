@@ -2,8 +2,8 @@ package gr.musicpanel.app;
 
 /**
  * Finds the chat's round "jump to bottom" arrow button (shown only while the conversation is not scrolled to its end).
- * Pure pixel logic with no Android dependencies: a uniformly light disc (two sample rings) with a dark vertical shaft
- * in its middle, horizontally near the window center. Verified on real screenshots and on 30 frames without the arrow.
+ * Pure pixel logic with no Android dependencies: a slightly gray, uniform disc (two sample rings) with a dark arrow (vertical shaft above, wide head below) in its
+ * middle, horizontally near the window center. Verified on real screenshots (also at densities 1.75, 2.0, 2.25) and on 30 frames without the arrow.
  */
 final class JumpArrow {
     private JumpArrow() {}
@@ -12,6 +12,16 @@ final class JumpArrow {
 
     private static int luma(int c) {
         return (((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) + (c & 0xFF)) / 3;
+    }
+
+    private static int darkSpan(Pixels p, int cx, int y0, int y1, int r) {
+        int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE, reach = Math.round(0.55f * r);
+        for (int y = y0; y <= y1; y++) {
+            for (int x = cx - reach; x <= cx + reach; x++) {
+                if (luma(p.argb(x, y)) < 90) { if (x < min) min = x; if (x > max) max = x; }
+            }
+        }
+        return max < min ? 0 : max - min;
     }
 
     /** Returns {centerX, centerY} in the same coordinates as the pixel source, or null when no arrow is visible. */
@@ -44,7 +54,12 @@ final class JumpArrow {
                         if (l > max) max = l;
                     }
                 }
-                if (min < 225 || max - min > 6) continue;
+                // The disc is a slightly gray fill (about 243) on a lighter page; plain white areas are not it.
+                if (min < 232 || max > 248 || max - min > 6) continue;
+                // Arrow shape: a wide head just below the middle and a narrow shaft above it (letters and icons are not).
+                int head = darkSpan(p, cx, cy, cy + Math.round(0.3f * r), r);
+                int shaftSpan = darkSpan(p, cx, cy - Math.round(0.45f * r), cy - Math.round(0.2f * r), r);
+                if (head < Math.round(0.55f * r) || shaftSpan > Math.round(0.3f * r)) continue;
                 if (max - min < bestSpread) { bestSpread = max - min; best = new int[]{cx, cy}; }
             }
         }

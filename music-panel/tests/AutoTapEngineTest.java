@@ -47,6 +47,18 @@ public final class AutoTapEngineTest {
   e = new AutoTapEngine(); e.cap = 1; k(e, false, false, NONE, 0); k(e, true, true, NONE, 1);
   k(e, false, false, L("Δ"), 2); eq("cap-click", k(e, false, false, L("Δ"), 3), C);
   eq("cap-stop", k(e, true, true, NONE, 4), AutoTapEngine.Kind.STOP_CAP);
+  // 10. resume: a button already waiting at the end of the chat is tapped once after a manual resume
+  e = new AutoTapEngine(); e.armResume(); k(e, false, false, L("Ε"), 0);
+  eq("resume-wait", k(e, false, false, L("Ε"), 1500), N);
+  eq("resume-click", k(e, false, false, L("Ε"), 3000), C);
+  // 11. resume with an old button above and the newest below: the lowest one is chosen, not an ambiguity stop
+  e = new AutoTapEngine(); e.armResume(); e.step(false, false, L("Ζ", "Η"), 0, "Η");
+  e.step(false, false, L("Ζ", "Η"), 1500, "Η");
+  d = e.step(false, false, L("Ζ", "Η"), 3000, "Η");
+  eq("resume-lowest", d.kind, C); eq("resume-lowest-label", d.label, "Η");
+  // 12. without resume, pre-existing buttons stay untouched (scroll/start safety)
+  e = new AutoTapEngine(); k(e, false, false, L("Θ"), 0);
+  for (int i = 1; i < 6; i++) eq("noresume" + i, k(e, false, false, L("Θ"), i * 1500L), N);
   // policy
   for (String ok : new String[]{"Εκτέλεση QA", "Προετοιμασία διαγνωστικών", "Ανασχεδιασμός και υλοποίηση", "Continue generating", "Display report"})
    eq("allow " + ok, AutoTapPolicy.denied(ok), false);

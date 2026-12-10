@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Companion-panel watcher (3.5).
+ * Companion-panel watcher (3.6).
  *
  * Candidates are the dark, wide, filled buttons the chat shows after an answer. They come from two sources that are merged:
  *  - the accessibility tree (clickable nodes with a label), and
@@ -53,6 +53,7 @@ public final class CompanionTapService extends AccessibilityService {
     private boolean scanPending;
     private boolean tapDispatchPending;
     private boolean wasOn;
+    private boolean armOnStart;
     private long lastHash;
     private long scanDelay = SLOW_SCAN_MS;
     private long scrollUntil;
@@ -68,7 +69,7 @@ public final class CompanionTapService extends AccessibilityService {
                     if (!lastStatus.startsWith("Σταμάτησε")) lastStatus = "Ανενεργό (πάτα εδώ για ενεργοποίηση)";
                     scanDelay = SLOW_SCAN_MS;
                 } else {
-                    if (!wasOn) { wasOn = true; resetState(); }
+                    if (!wasOn) { wasOn = true; resetState(); armOnStart = true; }
                     int capPref = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_CAP, 0);
                     engine.cap = capPref > 0 ? capPref : Integer.MAX_VALUE; // 0 / unset: no limit, runs until stopped
                     captureAndInspect();
@@ -321,7 +322,16 @@ public final class CompanionTapService extends AccessibilityService {
         boolean generating = status == Status.BLUE || tree.generating;
         long now = SystemClock.elapsedRealtime();
         if (generating) scrollUntil = now + SCROLL_GRACE_MS;
-        AutoTapEngine.Decision d = engine.step(generating, tree.settling, tree.labels, now);
+        // After a pause, stop or fresh start the button already waiting at the end of the chat is tapped once,
+        // but only when the chat is at its end (no jump arrow) and not answering.
+        if (armOnStart) {
+            armOnStart = false;
+            if (!tree.hasArrow && !generating) engine.armResume();
+        }
+        String lowest = null;
+        int lowestTop = Integer.MIN_VALUE;
+        for (Spot sp : tree.spots) if (sp.top > lowestTop) { lowestTop = sp.top; lowest = sp.label; }
+        AutoTapEngine.Decision d = engine.step(generating, tree.settling, tree.labels, now, lowest);
         scanDelay = (generating || tree.settling) ? FAST_SCAN_MS : SLOW_SCAN_MS;
         lastStatus = "Ενεργό — " + (generating ? "το ChatGPT γράφει" : tree.settling ? "η οθόνη αλλάζει" : "ηρεμία")
                 + " • κουμπιά: " + tree.labels.size() + " (δέντρο " + tree.treeCount + ", οπτικά " + tree.visualCount + ")"
