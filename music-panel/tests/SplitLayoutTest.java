@@ -19,11 +19,11 @@ public final class SplitLayoutTest {
   check(SplitLayout.measure(true,0,1630,1080,800,0,30,1080,2400).percent==33);
   check(m(1600,800).key().equals("READY:33"));
   check(!m(600,800).verticalRatio());check(m(600,800).percent==-1);
-  check(m(1600,800).verticalRatio());check(m(1600,800).caption().contains("33%"));
+  check(m(1600,800).verticalRatio());check(m(1600,800).caption().contains("30%"));
   check(!SplitLayout.measure(true,1600,0,800,1080,0,0,2400,1080).verticalRatio());
   check(SplitLayout.measure(true,40,1600,1080,800,0,0,1080,2400).state==SplitLayout.State.UNKNOWN);
   check(SplitLayout.twoColumns(320,1f));check(!SplitLayout.twoColumns(319,1f));check(!SplitLayout.twoColumns(360,1.3f));check(!SplitLayout.twoColumns(360,0f));
-  check(SplitLayout.TARGET==33&&SplitLayout.MIN==28&&SplitLayout.MAX==38);
+  check(SplitLayout.TARGET==30&&SplitLayout.MIN==28&&SplitLayout.MAX==38);
   check(m(1200,1200).adjustment().contains("28–38%"));
   check(m(1600,800).adjustment().contains("εντός"));
   String report=SplitLayout.diagnostic(true,34,0,1600,1080,800,0,0,1080,2400);

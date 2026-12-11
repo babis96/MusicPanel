@@ -1,62 +1,50 @@
-# Project Control Center 2.0
-Local-first project records, active selection, goals, tasks, repository reference, manually supplied next prompt and append-only cycle evidence. QA states are user reports, not independently verified. Completion requires last reported PASS. Explicit copy and share only. No chat reading, injection, automatic submission, background services, or external credentials. Storage schema v1 uses bounded Properties serialization in private preferences; failed decoding blocks writes. Build verification is separate from physical-device acceptance. Android controls split-screen ratio.
-Explicit Android text sharing: choose project, preview, confirm. Imported text is always NOT VERIFIED. Changing scope invalidates prior QA. History shows latest 20, with full export subject to size limits. No direct GitHub API integration; only a user-initiated repository Actions link.
+# MusicPanel - project control (3.8)
 
+## Purpose
+A small control panel that sits in the lower ~30% of a split screen while ChatGPT uses the upper ~70%.
+Opening MusicPanel opens ChatGPT beside it, sets the split to 70% chat / 30% panel, and waits. The user picks the conversation in ChatGPT
+and presses "Ενεργοποίηση"; from then on the helper follows the newest text and taps the continuation button the chat shows.
+No projects, tasks, history, exports, imports or share intake exist any more (removed in 3.8).
 
-## 2.1
-Structured task queue: up to 60 tasks per project, P1/P2/P3 and four user-maintained statuses. DONE/BLOCKED require a note. Recommendation uses priority and current status; no autonomous execution or proof of task completion. Existing free-text tasks preserved. Manual editable prompt drafts. Task changes invalidate a previously reported PASS. Optimistic comparison against exact persisted text and project-bound dialog IDs prevent stale writes within the app process. Explicit Android document picker exports full local snapshot as UTF-8 plaintext; restoration not implemented. No network permissions, external input automation or direct GitHub API calls. Physical device acceptance pending.
+## Behavior
+- **Start / reopen**: auto-tap is paused, ChatGPT is launched with `FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_LAUNCH_ADJACENT` (package launch intent, so the
+  open conversation is resumed), and the service is asked to fix the layout.
+- **Layout 70/30** (`LayoutPlan`, service `layoutTick`): finds the MusicPanel window, the ChatGPT window and the split divider with the accessibility
+  window list; if the panel is not within 26-36% it drags the divider (500 ms gesture) towards 30% panel; up to 3 attempts in 25 s; the system snaps
+  to its own 1/3 point, which is accepted. Works while auto-tap is paused. The "Διάταξη 70/30" button repeats it.
+- **Scroll (follow the newest text)**, active while auto-tap is on, also while the chat is thinking: every scan it scrolls if the chat can move and stops
+  when it is at the end; it starts again as soon as it can move. Methods in order: the chat list's own `ACTION_SCROLL_FORWARD` (false at the end, so no
+  overscroll), the round "jump to bottom" arrow (`JumpArrow`), swipes verified by the upper half of the screen really moving (`SwipeFollow`, 4 s backoff
+  after a swipe that moves nothing, so the pull-up "New chat" gesture is not provoked). Setting `auto_scroll=false` turns it off.
+- **Tap** (`AutoTapEngine`): candidates are dark filled wide buttons (accessibility labels plus a screenshot search; outlined buttons are ignored; labels like
+  Send/Delete/Pay are never tapped). A button is tapped only after a finished answer, when exactly one new button appeared. Right after activation it first
+  scrolls to the end, then taps the button waiting there once (the lowest if several). Safety stops: several new buttons at once, a tap not confirmed within 25 s.
+  No tap limit unless `auto_tap_cap` is set above 0.
+- **Panel**: status line with what the service sees, one big toggle (Ενεργοποίηση / Παύση), "Άνοιγμα ChatGPT", "Διάταξη 70/30", and a hint when the
+  Accessibility service is off.
 
+## Files
+`MainActivity` (panel UI), `CompanionTapService` (scan loop, screenshot, tap, scroll, layout), `CompanionTapConfig` (prefs, accessibility helpers),
+`AutoTapEngine` and `AutoTapPolicy` (tap decisions and label rules), `JumpArrow`, `ScreenSignature`, `SwipeFollow` (scroll helpers),
+`LayoutPlan` (split geometry), `SplitLayout` (panel percentage caption), `PanelUx` (palette). `ProjectBook` is an empty placeholder kept only so the
+unchanged CI test step still compiles; delete it together with the `ProjectBookTest` line of `.github/workflows/music-panel.yml`.
 
-## 2.2
-One-time local default project migration for Bologna Spesa and MusicPanel Project Control Center. Existing matching records remain untouched; active selection is retained. Defaults are project descriptions and unverified tasks, not imported private chats or asserted QA. Private conversation links must be supplied by the user; no public share link or arbitrary host accepted. Active is newest confirmed link, previous links retained, duplicates rejected across projects. Manual handoff copies a project summary and allows opening the official ChatGPT page. The user creates and sends in the new conversation and supplies its link; no automatic limit detection, new-conversation creation, injection or submission. Links stored locally and included only in explicitly selected backup, not handoff. No external API or network permission added.
+## Signing
+Debug builds are signed with the committed `app/musicpanel-stable.p12` (alias and passwords `musicpanel-stable`, SHA-256
+48:44:C2:26:59:E3:1F:A0:8A:26:04:86:CC:EE:13:AA:23:1C:2C:96:F7:47:2D:F9:4C:53:EC:08:B4:1D:FC:FB), so every build updates the installed app in place.
+Install only the artifact `MusicPanel-debug-APK`. It is a convenience key, not a secret: keep the repository private. The pinned permanent certificate and
+the `MUSICPANEL_SIGNING` secret path in the workflow are unchanged and not used for installs.
 
-## 2.3 — Chat-first interface
-Main screen offers direct user-initiated opening of a project's confirmed conversation URL, with initial link setup if absent. Optional explicit copy of a generic continuation request, which the user pastes and sends if needed. No automatic chat reading or submission. Existing management records are preserved under settings. No GitHub monitor or additional permissions; project execution and GitHub interaction stay in ChatGPT. Existing manual handoff and private link registry retained. No private conversation IDs embedded in public source.
+## Tests (JVM, no device)
+`tests/`: `AutoTapEngineTest`, `LayoutPlanTest`, `SwipeFollowTest`, `SplitLayoutTest`, `PanelUxTest` (pure), `JumpArrowTest` and `ScreenSignatureTest`
+(need screenshots/frames: `java ... JumpArrowTest <screenshots> <frames>`). CI runs the three it already knew (`PanelUxTest`, `SplitLayoutTest`, placeholder `ProjectBookTest`).
 
-## 2.4
-Explicit paste-link button validates a clipboard URL only when tapped. Query/fragment are removed after strict origin validation. Confirm and open on initial setup; existing project opens its current chat on one tap. Older linked conversations can be reactivated in their original project, without duplicates. Optional copy-and-open actions for continuation and handoff do not send text or inspect another app. No new permissions or GitHub integration. Private chat IDs remain local. Device acceptance pending.
+## Known limits
+- Device acceptance of 3.8 is pending: whether ChatGPT exposes its list to Accessibility (status shows `λίστα ναι/όχι`), and how this phone snaps the divider.
+- Scrolling follows the newest text only while auto-tap is on; do not scroll through old history while it runs (an old button could be seen as new).
+- The swipe fallback can still make the app show its "New chat" pull indicator once per 4 s at most; it did not create a chat in tests on the device.
+- Light theme is assumed for the dark-button and arrow detectors.
 
-## 2.5 — restore split-screen launch
-All user-initiated conversation launches and handoff home launch request Android adjacent multi-window using ACTION_VIEW with NEW_TASK | LAUNCH_ADJACENT. Restores the previous visual companion launch approach without controlling another app. Android and target activity decide actual launch mode, ordering and divider; layout help is visible on the main screen. Existing project storage, package and conversation validation unchanged. Physical device verification required.
-
-## 2.6 — signing and non-destructive migration
-Previous debug APKs have different signing certificates; Android cannot update them using a new certificate. This release requires the user's one-time private repository secret MUSICPANEL_SIGNING (password:base64 PKCS12), never committed or uploaded as an artifact. CI re-signs both variants, verifies a pinned certificate fingerprint and exact package, and fails closed if missing or mismatched. Regular variant retains gr.musicpanel.app; Next variant gr.musicpanel.app.next is a separate installation so the legacy app may stay installed. Both variants require the same permanent signer for future updates. Export the existing project file from the legacy app, then explicitly import it in the new installation. Import validates bounded UTF-8 snapshot and requires confirmation; no changes to legacy data, no bypass of Android signatures. Physical device acceptance pending. Backups contain private URLs, so keep local and do not publish.
-
-### Local signing alternative
-If repository secret is absent, CI exports explicitly non-installation build input plus Android SDK apksigner tool; the private key stays outside GitHub. Distribution APK is re-signed locally with the pinned certificate and verified before delivery. No ephemeral-debug APK is published as the normal distribution. Future local signing requires access to the same privately retained PKCS12.
-
-## 2.7 UX-006–010
-Measure own current/max task bounds on API 30+, compare vertical span to full task bounds (estimated, not neighbour visibility). Accept lower-positioned portrait-like window 28–38%; detect top, side, ambiguous, full, small, large. API 26–29 remains unknown. No divider control or inspection of other app. Layout listener and configuration changes re-evaluate without polling, automatic compact view on valid layout, in-app coach otherwise; settings remain reachable for recovery. No claims of actual ChatGPT presence or exact ratio. 15 geometry checks in CI. Existing storage/package and signer gate unchanged. Physical device verification required.
-
-## 2.8 UX-012–015
-Compact project controls: both default projects have direct buttons (active selection highlighted); one or multiple projects use the appropriate compact selector. 48dp minimum targets, two columns only when width >=320dp and font scale <=1.2; otherwise vertical controls remain scrollable. Live ratio captions and progress update in-place when geometry state is unchanged, with render on state or adaptive layout changes. Unknown/side-by-side geometry never displays a misleading vertical percentage. Explicit return from settings and full-screen split goal. Android owns the divider; no other-app inspection or automated input. 25 geometry/adaptive checks in CI. Same application ID, storage schema and permanent signing gate. Device testing pending.
-
-## 2.9 UX-017–020
-Replace the plain ratio progress bar with a non-interactive target band (28–38%, marker 33%, measured white dot). Contextual layout help includes explicit copy of geometry-only diagnostic, with no chat URL, project name or message content. Reduce initial project menu to direct buttons, with advanced actions in settings. Opening the already selected project does not rewrite the project book. Android controls actual divider, position and adjacent activity; no programmatic divider control or external input. 32 pure Java checks. Same storage and permanent certificate; physical acceptance pending.
-
-## 3.0 Final UX
-Five scoped changes: remove the ratio gate (manual divider, nonblocking caption); local system light/dark palette and native themed dialogs; two direct project shortcuts and searchable all-project picker (2–30 and existing max 40); 48dp touch targets, text selection indication and adaptive columns; settings separated from primary launcher, new project directly offers chat link. No new permissions or external dependencies, no reading or control of ChatGPT. Existing project data and signing fingerprint preserved. Pure Java tests cover search (Greek accents/case), active selection, 30-project round trip and palette contrast. Real-device visual/IME and install testing still required. CI input not an installable release until permanent certificate verification.
-
-## 3.1 Auto-tap repair (CompanionTapService)
-Kept: visual detection (white/blue composer control, dark wide button, gesture tap), polling, the Accessibility service declaration and the enable/restricted-settings prompt. Added: (1) label mode, reading only button labels from the target window's accessibility tree: taps only after a finished answer and only when exactly ONE new button appeared; never an already-visible button; stops on ambiguity, on an unconfirmed tap (25 s) and at the tap cap (default 30, `CompanionTapConfig.setCap`); deny list for Send/Delete/Upgrade/Pay style labels. (2) the original visual mode now runs only when the target app exposes almost no text, with an 8 s cooldown and the same cap. (3) one bulk pixel read per row instead of per-pixel reads on the main thread. (4) live status line on the main screen (mode, generating/idle, buttons seen, taps, screenshot result); tapping it re-enables after an automatic stop. Pure logic checks: tests/AutoTapEngineTest.java. No network, no text typed or sent. Device acceptance pending.
-
-## 3.2 Auto-tap fixes from device screenshots
-The chat shows an outlined secondary button next to the dark primary one: label mode now taps only the dark, filled button (pixel check of the button rectangle) so two buttons are no longer an ambiguity stop. A failed or empty screenshot no longer produces a decision (no false stops). The "enable auto-tap" dialog no longer appears while the service is running or when Android lists it in the short component form. Device acceptance pending.
-
-## 3.3 Auto-tap candidates from tree and screenshot; stable signature
-Real-device screenshots showed label mode seeing 0 buttons although a dark button was on screen, and the old pixel search looked only at 40-86% of the window height (short chats keep buttons near the top). Now candidates are the union of (a) clickable labeled tree nodes and (b) dark wide pills found in the screenshot between the top bar and the composer (label taken from any text node under the pill, else a constant "button without text"); only dark filled buttons count, outlined secondary buttons are ignored; deny-listed labels are never tapped. The legacy latch/cooldown path was removed: AutoTapEngine decides (finished answer, exactly one new button, stop on ambiguity/unconfirmed/cap). Scan interval is 600 ms while the screen changes. The status line shows the funnel (tree/visual counts) and tapping it pauses or resumes. Pixel finder was verified on three real screenshots (one pill found, outlined button ignored, composer white).
-
-### Stable signature (debug builds)
-Every debug build is now signed with the committed `app/musicpanel-stable.p12` (alias and passwords `musicpanel-stable`, SHA-256 48:44:C2:26:59:E3:1F:A0:8A:26:04:86:CC:EE:13:AA:23:1C:2C:96:F7:47:2D:F9:4C:53:EC:08:B4:1D:FC:FB), so later builds update the installed app without uninstalling. Switching from an earlier randomly signed debug build needs one last uninstall. This is a convenience key, not a secret: keep the repository private. The pinned permanent certificate and the `MUSICPANEL_SIGNING` secret path in the workflow are unchanged.
-
-## 3.4 Auto-scroll while answering; text lines are not buttons
-Device test: the first tap worked. New: while the chat is answering (blue stop control, stop label or changing text) and for 4 s after, the service swipes the chat content up (in the area above the composer, never over the composer) every scan so the newest answer and its new button stay in view; setting `auto_scroll` (default on) turns it off. No decision or tap is made while a gesture is running. The pixel search now requires a filled dark band (fill >= 0.70, height >= 24 px): a bold black text line measured 0.41 and was wrongly counted as a button in a real screenshot, real buttons measure 0.91-0.95. Known limit: do not start it while scrolled far up through old buttons.
-
-## 3.5 Scroll only when needed; no tap cap
-Device video: the 3.4 swipes ran on every scan even with the chat already at its end (scroll counter 28 to 52) and the overscroll made the app show its "New chat" pull indicator. The swipe is gone. The chat's own round "jump to bottom" arrow, visible only while the conversation is not at its end, is found in the screenshot (`JumpArrow`: uniformly light disc, dark vertical shaft, near the window center, whole window height) and tapped, only while the chat is answering and for 4 s after. `tests/JumpArrowTest.java` passes on two real screenshots with the arrow (found within 12 px), two without it and 30 video frames without it (no false positive). The tap cap is unlimited by default (a cap applies only if `auto_tap_cap` is set above 0); safety stops for ambiguity and an unconfirmed tap remain, and the status line pauses or resumes at any time.
-
-## 3.6 Resume taps the waiting button; arrow detector hardened
-Device screenshot: the chat sat idle with a fresh button visible, 0 taps, and the status line claimed "arrow: yes" although no arrow was on screen. Two causes. (1) After any pause, stop or fresh start the engine treated the visible button as already known (by design, so old buttons in the history are never re-tapped) and so the loop stalled. Now a start/resume arms the engine once: if the chat is at its end (no jump arrow) and not answering, the button waiting there is tapped (the lowest one if several are visible); without that arming nothing visible is ever tapped. (2) The arrow detector matched a text stroke at density 1.75. It now also needs the disc's slightly gray fill (232-248, plain white does not match) and the arrow shape (narrow shaft above, wide head below); `JumpArrowTest` checks densities 1.75, 2.0 and 2.25 on two real arrows, three arrow-free screenshots (including this one) and 30 video frames (0 false positives). Engine tests added for resume.
-
-## 3.7 Scroll only when something new arrived
-Device video (10 min): the answer finished with its beginning on screen and the rest (with the button) below the composer; the app showed no jump arrow in that state, so arrow-only scrolling never started and the loop stalled. New rule, no arrow needed: when an answer ends (and once at start/resume) the service scrolls to the end of the chat, then stops; it never scrolls while the chat is answering or when the end is already on screen. Order of methods: the chat list's own scroll action (a scrollable accessibility node; it is offered only while more content is below, so it returns false at the end and cannot trigger the pull-up "New chat"), else the jump arrow, else swipes in the text margin while each swipe still changes the screen (`ScreenSignature`, compared between scans; stops at the first swipe that moves nothing). Bounded to 20 s per event. After a start/resume the engine is armed only after that scroll finished, so the button waiting at the very end is tapped once. Status line: `κύλιση: N (λίστα ναι/όχι, βελάκι ναι/όχι, σε εξέλιξη)` shows which method is available. Setting `auto_scroll=false` turns scrolling off.
+## Change log
+3.1 hybrid tap (labels + pixels), 3.2 dark-button filter, 3.3 stable signature, 3.4-3.7 scroll work and resume arming, 3.8 simple panel: no projects,
+opens ChatGPT directly, 70/30 layout, continuous follow-the-end scrolling.

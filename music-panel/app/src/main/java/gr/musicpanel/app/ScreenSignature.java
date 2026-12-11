@@ -41,6 +41,14 @@ final class ScreenSignature {
         return sig;
     }
 
+    /** Like moved(), but looks only at the upper half of the area: new text at the bottom does not count, a scroll does. */
+    static boolean movedTop(int[] a, int[] b) {
+        if (a == null || b == null || a.length != b.length) return true;
+        int limit = COLS * (ROWS / 2), diff = 0;
+        for (int i = 0; i < limit; i++) if (Math.abs(a[i] - b[i]) > 40) diff++;
+        return diff >= limit * 0.06f;
+    }
+
     /** True when the two grids differ in at least 6% of their cells by more than 40 brightness levels. */
     static boolean moved(int[] a, int[] b) {
         if (a == null || b == null || a.length != b.length) return true;

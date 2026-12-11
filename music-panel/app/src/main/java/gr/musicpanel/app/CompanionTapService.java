@@ -23,16 +23,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Companion-panel watcher (3.7).
+ * Companion-panel watcher (3.8).
  *
  * Candidates are the dark, wide, filled buttons the chat shows after an answer. They come from two sources that are merged:
  *  - the accessibility tree (clickable nodes with a label), and
  *  - the screenshot (the original 3.0 pixel search for dark wide pills; the label is read from any text node under it).
  * A button is tapped only by AutoTapEngine: after a finished answer, when exactly ONE new matching button appeared.
  * It stops (instead of guessing) on ambiguity, on an unconfirmed tap, and at the tap cap. Labels such as Send/Delete/Pay are never tapped.
- * Scrolling happens only when something new arrived: after an answer ended, and once at start/resume. It uses the chat list's own
- * scroll action (offered only while more content is below), else the jump arrow, else swipes while each swipe still moves the content.
- * Nothing scrolls while the chat is answering or when the end is already on screen. No tap limit: it runs until stopped.
+ * Scrolling follows the newest text: whenever the chat can move it scrolls (also while the chat is thinking), it stops at the end
+ * and starts again as soon as the chat is no longer at the end (list scroll action, else jump arrow, else verified swipes).
+ * The service also drags the split-screen divider to 30% panel / 70% chat when asked (requestLayout). No tap limit.
  * Screenshots need Android 11/API 30+. lastStatus is published for the main screen.
  */
 public final class CompanionTapService extends AccessibilityService {
@@ -43,10 +43,20 @@ public final class CompanionTapService extends AccessibilityService {
     public static final String KEY_SCROLL = "auto_scroll";
     public static volatile boolean connected;
     public static volatile String lastStatus = "";
+    public static volatile String layoutStatus = "";
+    public static volatile long layoutRequestedAt;
+
+    /** Asks the running service to bring the split screen to 30% panel / 70% chat (it retries for 25 s). */
+    public static void requestLayout() {
+        layoutStatus = "Διάταξη: αναμονή για τα δύο παράθυρα…";
+        layoutRequestedAt = SystemClock.elapsedRealtime();
+    }
     private static final long SLOW_SCAN_MS = 1200L;
     private static final long FAST_SCAN_MS = 600L;
     private static final int MAX_NODES = 2500;
-    private static final long CATCHUP_MS = 20000L;
+    private static final long START_FOLLOW_MS = 8000L;
+    private static final long LAYOUT_WINDOW_MS = 25000L;
+    private static final long LAYOUT_STEP_MS = 1800L;
     private static final String UNLABELED = "κουμπί χωρίς κείμενο";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -54,12 +64,15 @@ public final class CompanionTapService extends AccessibilityService {
     private boolean scanPending;
     private boolean tapDispatchPending;
     private boolean wasOn;
-    private boolean startPending, startArmPending, wasGenerating, catchUpAfterAnswer, usedArrow;
+    private boolean startPending, startArmPending;
+    private long startArmDeadline;
     private long lastHash;
     private long scanDelay = SLOW_SCAN_MS;
-    private long catchUpUntil;
-    private int scrolls, swipes;
-    private int[] lastSwipeSig;
+    private int scrolls;
+    private boolean scrolledLast;
+    private final SwipeFollow swipeFollow = new SwipeFollow();
+    private long layoutSeenRequest, layoutLastActionAt;
+    private int layoutAttempts;
     private AccessibilityNodeInfo bestScroll;
     private int bestScrollArea;
     private String shotInfo = "-";
@@ -68,9 +81,10 @@ public final class CompanionTapService extends AccessibilityService {
         @Override public void run() {
             scanPending = false;
             try {
+                layoutTick();
                 if (!isEnabledByPanel()) {
                     if (wasOn) { wasOn = false; resetState(); }
-                    if (!lastStatus.startsWith("Σταμάτησε")) lastStatus = "Ανενεργό (πάτα εδώ για ενεργοποίηση)";
+                    if (!lastStatus.startsWith("Σταμάτησε")) lastStatus = "Σε παύση — πάτα «Ενεργοποίηση» όταν διαλέξεις τη συνομιλία";
                     scanDelay = SLOW_SCAN_MS;
                 } else {
                     if (!wasOn) { wasOn = true; resetState(); startPending = true; }
@@ -140,22 +154,19 @@ public final class CompanionTapService extends AccessibilityService {
         engine.reset();
         tapDispatchPending = false;
         lastHash = 0;
-        catchUpUntil = 0;
         scrolls = 0;
-        swipes = 0;
-        lastSwipeSig = null;
+        scrolledLast = false;
+        swipeFollow.reset();
         startPending = false;
         startArmPending = false;
-        wasGenerating = false;
-        catchUpAfterAnswer = false;
-        usedArrow = false;
+        startArmDeadline = 0;
     }
 
     private void stopAuto(String why) {
         CompanionTapConfig.setEnabled(this, false);
         wasOn = false;
         resetState();
-        lastStatus = "Σταμάτησε: " + why + " — πάτα εδώ για επανενεργοποίηση";
+        lastStatus = "Σταμάτησε: " + why + " — πάτα «Ενεργοποίηση» για να ξαναρχίσει";
         Toast.makeText(this, "MusicPanel: " + why, Toast.LENGTH_LONG).show();
     }
 
@@ -344,76 +355,49 @@ public final class CompanionTapService extends AccessibilityService {
         long now = SystemClock.elapsedRealtime();
         boolean scrollEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_SCROLL, true);
 
-        // Scrolling happens only when something new arrived: right after an answer ended, or once at start/resume to reach
-        // the end of the chat. Never while the chat is answering, and never permanently.
         if (generating) {
-            catchUpUntil = 0;
-            startArmPending = false;
             startPending = false;
-        } else {
-            if (wasGenerating) beginCatchUp(now, true);
-            if (startPending) {
-                startPending = false;
-                if (scrollEnabled) {
-                    startArmPending = true;
-                    beginCatchUp(now, false);
-                } else if (!tree.hasArrow) {
-                    engine.armResume(); // scrolling is off: tap the button waiting at the end only if the end is on screen
-                }
+            startArmPending = false;
+        } else if (startPending) {
+            // Just activated: go to the end of the chat first, then tap the button waiting there (once).
+            startPending = false;
+            if (scrollEnabled) {
+                startArmPending = true;
+                startArmDeadline = now + START_FOLLOW_MS;
+            } else if (!tree.hasArrow) {
+                engine.armResume();
             }
         }
-        wasGenerating = generating;
-        if (!scrollEnabled && catchUpUntil != 0) endCatchUp(false);
 
         String lowest = null;
         int lowestTop = Integer.MIN_VALUE;
         for (Spot sp : tree.spots) if (sp.top > lowestTop) { lowestTop = sp.top; lowest = sp.label; }
-        // While the chat is being scrolled to its end the screen counts as still changing, so the engine waits for the real end.
-        boolean busy = tree.settling || (catchUpUntil != 0 && !generating);
+        // While the chat is being scrolled the screen counts as changing, so the engine waits for the real end.
+        boolean busy = tree.settling || scrolledLast;
         AutoTapEngine.Decision d = engine.step(generating, busy, tree.labels, now, lowest);
-        scanDelay = (generating || tree.settling || catchUpUntil != 0) ? FAST_SCAN_MS : SLOW_SCAN_MS;
+        scanDelay = (generating || busy) ? FAST_SCAN_MS : SLOW_SCAN_MS;
 
-        if (d.kind == AutoTapEngine.Kind.NOTHING && catchUpUntil != 0 && !generating) {
-            if (now >= catchUpUntil) {
-                endCatchUp(true);
-            } else {
-                boolean did = false, finished = false;
-                if (tree.scrollNode != null) {
-                    did = scrollForward(tree.scrollNode);
-                    finished = !did; // the list offers no more scrolling: the end of the chat is on screen
-                } else if (tree.hasArrow) {
-                    did = tapAt(tree.arrowX, tree.arrowY);
-                    usedArrow = did;
-                    finished = !did;
-                } else if (usedArrow) {
-                    finished = true; // the jump arrow disappeared: we are at the end
-                } else if (catchUpAfterAnswer && tree.sig != null) {
-                    boolean progress = swipes == 0 || ScreenSignature.moved(lastSwipeSig, tree.sig);
-                    if (progress && scrollSwipe(tree.bounds, tree.limitBottom)) {
-                        did = true;
-                        lastSwipeSig = tree.sig;
-                        swipes++;
-                    } else {
-                        finished = true; // the previous swipe moved nothing: at the end
-                    }
-                } else {
-                    finished = true; // nothing scrollable is exposed and no answer just ended
-                }
-                if (did) scrolls++;
-                if (finished) endCatchUp(true);
-            }
+        // Follow the newest text: scroll whenever the chat can move (also while it is thinking), stop at the end,
+        // start again as soon as it is no longer at the end. Never in the same scan as a tap.
+        int moved = 0;
+        if (d.kind == AutoTapEngine.Kind.NOTHING && scrollEnabled) {
+            moved = follow(tree, now);
+            if (moved == 1) scrolls++;
+        }
+        scrolledLast = moved == 1;
+        if (startArmPending && (moved == -1 || now >= startArmDeadline)) {
+            startArmPending = false;
+            if (!generating) engine.armResume();
         }
 
         lastStatus = "Ενεργό — " + (generating ? "το ChatGPT γράφει" : tree.settling ? "η οθόνη αλλάζει" : "ηρεμία")
                 + " • κουμπιά: " + tree.labels.size() + " (δέντρο " + tree.treeCount + ", οπτικά " + tree.visualCount + ")"
                 + " • πατήματα: " + engine.clicks() + (engine.cap == Integer.MAX_VALUE ? "" : "/" + engine.cap)
-                + " • κύλιση: " + scrolls + " (λίστα " + (tree.scrollNode != null ? "ναι" : "όχι")
-                + ", βελάκι " + (tree.hasArrow ? "ναι" : "όχι") + (catchUpUntil != 0 ? ", σε εξέλιξη" : "") + ")"
+                + " • κύλιση: " + scrolls + (moved == 1 ? " (κατεβαίνει)" : moved == -1 ? " (στο τέλος)" : "")
+                + " [λίστα " + (tree.scrollNode != null ? "ναι" : "όχι") + ", βελάκι " + (tree.hasArrow ? "ναι" : "όχι") + "]"
                 + " • screenshot: " + shotInfo;
         switch (d.kind) {
             case CLICK: {
-                catchUpUntil = 0;
-                startArmPending = false;
                 Spot best = null;
                 for (Spot s : tree.spots) if (s.label.equals(d.label) && (best == null || s.top > best.top)) best = s;
                 if (best == null || !tapAt(best.x, best.y)) stopAuto("δεν μπόρεσα να πατήσω το κουμπί");
@@ -427,21 +411,23 @@ public final class CompanionTapService extends AccessibilityService {
         }
     }
 
-    private void beginCatchUp(long now, boolean afterAnswer) {
-        catchUpUntil = now + CATCHUP_MS;
-        catchUpAfterAnswer = afterAnswer;
-        usedArrow = false;
-        swipes = 0;
-        lastSwipeSig = null;
-    }
-
-    /** Ends the scroll-to-the-end phase; after a (re)start the button waiting at the end is then armed for one tap. */
-    private void endCatchUp(boolean canArm) {
-        catchUpUntil = 0;
-        if (startArmPending) {
-            startArmPending = false;
-            if (canArm) engine.armResume();
+    /**
+     * Scrolls towards the newest text. Returns 1 when it scrolled, -1 when the chat is at its end, 0 when unknown.
+     * Order: the chat list's own scroll action (false at the end, so no overscroll is possible), the jump arrow, and
+     * finally swipes that are verified by the screen really moving (after a swipe that moves nothing it waits 4 s and
+     * only tries again when the content changed).
+     */
+    private int follow(TreeSnap tree, long now) {
+        if (tree.scrollNode != null) return scrollForward(tree.scrollNode) ? 1 : -1;
+        if (tree.hasArrow) return tapAt(tree.arrowX, tree.arrowY) ? 1 : 0;
+        if (tree.sig == null || tree.bounds == null) return 0;
+        int action = swipeFollow.decide(now, tree.sig);
+        if (action != 1) return action;
+        if (scrollSwipe(tree.bounds, tree.limitBottom)) {
+            swipeFollow.swiped(now, tree.sig);
+            return 1;
         }
+        return 0;
     }
 
     private boolean scrollForward(AccessibilityNodeInfo node) {
@@ -455,7 +441,7 @@ public final class CompanionTapService extends AccessibilityService {
 
     /** Last resort when the app exposes no scrollable list: one swipe up in the text margin, above the composer. */
     private boolean scrollSwipe(Rect bounds, int composerTop) {
-        if (bounds == null || tapDispatchPending) return false;
+        if (bounds == null) return false;
         int x = bounds.left + Math.round(bounds.width() * 0.15f); // text margin, away from the centered jump arrow
         int yStart = Math.min(composerTop - Math.round(bounds.height() * 0.12f), bounds.bottom - 1);
         int yEnd = bounds.top + Math.round(bounds.height() * 0.25f);
@@ -463,8 +449,13 @@ public final class CompanionTapService extends AccessibilityService {
         Path swipe = new Path();
         swipe.moveTo(x, yStart);
         swipe.lineTo(x, yEnd);
+        return dispatchPath(swipe, 220);
+    }
+
+    private boolean dispatchPath(Path path, long durationMs) {
+        if (tapDispatchPending) return false;
         GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(swipe, 0, 220))
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, durationMs))
                 .build();
         tapDispatchPending = true;
         boolean dispatched = dispatchGesture(gesture, new GestureResultCallback() {
@@ -473,6 +464,76 @@ public final class CompanionTapService extends AccessibilityService {
         }, handler);
         if (!dispatched) tapDispatchPending = false;
         return dispatched;
+    }
+
+    // ------------------------------------------------------------ split layout
+
+    /** Brings the split screen to 30% panel / 70% chat by dragging the system divider (works while paused too). */
+    private void layoutTick() {
+        long request = layoutRequestedAt;
+        if (request == 0) return;
+        long now = SystemClock.elapsedRealtime();
+        if (request != layoutSeenRequest) {
+            layoutSeenRequest = request;
+            layoutAttempts = 0;
+            layoutLastActionAt = 0;
+        }
+        if (now - request > LAYOUT_WINDOW_MS) {
+            layoutRequestedAt = 0;
+            if (!layoutStatus.startsWith("Διάταξη: ✓")) layoutStatus = "Διάταξη: δεν ολοκληρώθηκε — πάτα «Διάταξη 70/30»";
+            return;
+        }
+        if (tapDispatchPending || now - layoutLastActionAt < LAYOUT_STEP_MS) return;
+        List<AccessibilityWindowInfo> windows = getWindows();
+        if (windows == null) return;
+        int[] own = null, chat = null, divider = null;
+        String ownPackage = getPackageName(), chatPackage = targetPackage();
+        for (AccessibilityWindowInfo w : windows) {
+            Rect r = new Rect();
+            w.getBoundsInScreen(r);
+            int[] box = {r.left, r.top, r.right, r.bottom};
+            if (w.getType() == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER) { divider = box; continue; }
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            String pkg = windowPackage(w);
+            if (ownPackage.equals(pkg)) own = box; else if (chatPackage.equals(pkg)) chat = box;
+        }
+        LayoutPlan plan = LayoutPlan.evaluate(own, chat, divider);
+        switch (plan.kind) {
+            case DONE:
+                layoutStatus = "Διάταξη: ✓ Panel " + plan.percent + "% / ChatGPT " + (100 - plan.percent) + "%";
+                layoutRequestedAt = 0;
+                break;
+            case DRAG:
+                if (layoutAttempts >= 3) {
+                    layoutStatus = "Διάταξη: Panel " + plan.percent + "% — σύρε τον διαχωριστή χειροκίνητα";
+                    layoutRequestedAt = 0;
+                    break;
+                }
+                Path drag = new Path();
+                drag.moveTo(plan.fromX, plan.fromY);
+                drag.lineTo(plan.fromX, plan.toY);
+                if (dispatchPath(drag, 500)) {
+                    layoutAttempts++;
+                    layoutLastActionAt = now;
+                    layoutStatus = "Διάταξη: σύρσιμο διαχωριστή (" + plan.percent + "% → " + LayoutPlan.TARGET + "%)";
+                }
+                break;
+            default:
+                layoutStatus = "Διάταξη: περιμένει MusicPanel και ChatGPT σε διαιρεμένη οθόνη (πάνω-κάτω)";
+                break;
+        }
+    }
+
+    private String windowPackage(AccessibilityWindowInfo w) {
+        AccessibilityNodeInfo root = null;
+        try {
+            root = w.getRoot();
+            return root == null ? "" : String.valueOf(root.getPackageName());
+        } catch (RuntimeException e) {
+            return "";
+        } finally {
+            if (root != null) root.recycle();
+        }
     }
 
     private boolean tapAt(float x, float y) {

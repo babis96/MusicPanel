@@ -3,7 +3,7 @@ package gr.musicpanel.app;
 /** Classifies only the app's own window; does not identify or control its neighbour. */
 final class SplitLayout {
  enum State { FULL, UNKNOWN, SIDE, TOP, SMALL, LARGE, READY }
- static final int TARGET=33, MIN=28, MAX=38;
+ static final int TARGET=30, MIN=28, MAX=38;
  final State state; final int percent;
  private SplitLayout(State s,int p){state=s;percent=p;}
  static SplitLayout measure(boolean split,int x,int y,int w,int h,int fx,int fy,int fw,int fh){
@@ -33,11 +33,11 @@ final class SplitLayout {
  }
  static String diagnostic(boolean split,int sdk,int x,int y,int w,int h,int fx,int fy,int fw,int fh){
   SplitLayout l=measure(split,x,y,w,h,fx,fy,fw,fh);
-  return "MusicPanel UX · Android API "+sdk+"\nMulti-window: "+split+"\nWindow: "+x+","+y+" "+w+"×"+h+"\nMaximum: "+fx+","+fy+" "+fw+"×"+fh+"\nLayout: "+l.state+"\nVertical panel ratio: "+(l.verticalRatio()?l.percent+"%":"unknown")+"\nTarget: "+MIN+"–"+MAX+"% (33%)";
+  return "MusicPanel UX · Android API "+sdk+"\nMulti-window: "+split+"\nWindow: "+x+","+y+" "+w+"×"+h+"\nMaximum: "+fx+","+fy+" "+fw+"×"+fh+"\nLayout: "+l.state+"\nVertical panel ratio: "+(l.verticalRatio()?l.percent+"%":"unknown")+"\nTarget: "+MIN+"–"+MAX+"% ("+TARGET+"%)";
  }
  String message(){
   switch(state){
-   case FULL:return "Άνοιξε το έργο σε διαιρεμένη οθόνη.";
+   case FULL:return "Το MusicPanel ανοίγει το ChatGPT σε διαιρεμένη οθόνη.";
    case TOP:return "Το panel φαίνεται επάνω. Βάλε το ChatGPT επάνω και το MusicPanel κάτω.";
    case SIDE:return "Η διάταξη είναι δίπλα-δίπλα. Χρησιμοποίησε κατακόρυφη οθόνη.";
    case SMALL:return "↑ Σύρε τον διαχωριστή προς τα επάνω." ;
