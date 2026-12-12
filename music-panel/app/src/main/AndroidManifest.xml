@@ -5,6 +5,7 @@
     </queries>
 
     <application
+        android:name=".MusicPanelApp"
         android:allowBackup="false"
         android:label="${panelLabel}"
         android:theme="@style/MusicPanelTheme"

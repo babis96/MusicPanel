@@ -3,12 +3,16 @@ package gr.musicpanel.app;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -20,6 +24,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -41,6 +46,11 @@ public final class CompanionTapService extends AccessibilityService {
     public static final String KEY_TARGET_PACKAGE = "target_package";
     public static final String KEY_CAP = "auto_tap_cap";
     public static final String KEY_SCROLL = "auto_scroll";
+    public static final String KEY_RECOVERY = "auto_recover";
+    public static final String KEY_CRASH_AT = "crash_at", KEY_CRASH_MSG = "crash_msg";
+    private static final String KEY_RUN_STATE = "run_state", KEY_ALIVE_AT = "alive_at";
+    private static final String KEY_PANEL_RELAUNCHES = "panel_relaunches", KEY_CHAT_LAUNCHES = "chat_launches";
+    public static volatile String restartNote = "";
     public static volatile boolean connected;
     public static volatile String lastStatus = "";
     public static volatile String layoutStatus = "";
@@ -71,6 +81,10 @@ public final class CompanionTapService extends AccessibilityService {
     private int scrolls;
     private boolean scrolledLast;
     private final SwipeFollow swipeFollow = new SwipeFollow();
+    private final RecoveryFlow recovery = new RecoveryFlow();
+    private final ArrayList<Long> recoveryTimes = new ArrayList<>();
+    private String lastTapped = "";
+    private long chatMissingSince, lastHeartbeatWrite;
     private long layoutSeenRequest, layoutLastActionAt;
     private int layoutAttempts;
     private AccessibilityNodeInfo bestScroll;
@@ -82,6 +96,7 @@ public final class CompanionTapService extends AccessibilityService {
             scanPending = false;
             try {
                 layoutTick();
+                heartbeat();
                 if (!isEnabledByPanel()) {
                     if (wasOn) { wasOn = false; resetState(); }
                     if (!lastStatus.startsWith("Σταμάτησε")) lastStatus = "Σε παύση — πάτα «Ενεργοποίηση» όταν διαλέξεις τη συνομιλία";
@@ -90,6 +105,7 @@ public final class CompanionTapService extends AccessibilityService {
                     if (!wasOn) { wasOn = true; resetState(); startPending = true; }
                     int capPref = getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_CAP, 0);
                     engine.cap = capPref > 0 ? capPref : Integer.MAX_VALUE; // 0 / unset: no limit, runs until stopped
+                    watchdogTick();
                     captureAndInspect();
                 }
             } catch (RuntimeException e) {
@@ -103,6 +119,7 @@ public final class CompanionTapService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         connected = true;
+        relaunchPanelAfterRestart();
         AccessibilityServiceInfo info = getServiceInfo();
         if (info != null) {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
@@ -122,6 +139,7 @@ public final class CompanionTapService extends AccessibilityService {
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         connected = false;
+        markCleanStop();
         handler.removeCallbacks(scanLoop);
         scanPending = false;
         return super.onUnbind(intent);
@@ -130,6 +148,7 @@ public final class CompanionTapService extends AccessibilityService {
     @Override
     public void onDestroy() {
         connected = false;
+        markCleanStop();
         handler.removeCallbacks(scanLoop);
         super.onDestroy();
     }
@@ -157,6 +176,7 @@ public final class CompanionTapService extends AccessibilityService {
         scrolls = 0;
         scrolledLast = false;
         swipeFollow.reset();
+        recovery.reset();
         startPending = false;
         startArmPending = false;
         startArmDeadline = 0;
@@ -252,13 +272,14 @@ public final class CompanionTapService extends AccessibilityService {
     // ------------------------------------------------------- accessibility tree
 
     private static final class Spot {
-        final String label; final float x, y; final int top; final Rect rect;
-        Spot(String label, float x, float y, int top, Rect rect) { this.label = label; this.x = x; this.y = y; this.top = top; this.rect = rect; }
+        final String label, command; final float x, y; final int top; final Rect rect;
+        Spot(String label, float x, float y, int top, Rect rect, String command) { this.label = label; this.x = x; this.y = y; this.top = top; this.rect = rect; this.command = command; }
     }
 
     private static final class Item {
-        String label = "", hint = ""; final Rect r = new Rect();
+        String label = "", hint = "", raw = ""; final Rect r = new Rect();
         boolean clickable, enabled, visible, editable;
+        AccessibilityNodeInfo node; // kept only for the editable composer
     }
 
     private static final class TreeSnap {
@@ -269,6 +290,10 @@ public final class CompanionTapService extends AccessibilityService {
         float arrowX, arrowY;
         AccessibilityNodeInfo scrollNode;
         int[] sig;
+        ChatError.Kind error = ChatError.Kind.NONE;
+        Rect startNewChat, sidebarNewChat, send, menu, composer;
+        AccessibilityNodeInfo composerNode;
+        String composerRaw = "", composerHint = "";
         final ArrayList<String> labels = new ArrayList<>();
         final ArrayList<Spot> spots = new ArrayList<>();
         final ArrayList<Item> items = new ArrayList<>();
@@ -305,9 +330,10 @@ public final class CompanionTapService extends AccessibilityService {
                     it.clickable, it.enabled, it.visible, bounds.width(), minH, maxH, t.limitBottom)) {
                 String label = it.label.trim();
                 t.labels.add(label);
-                t.spots.add(new Spot(label, it.r.centerX(), it.r.centerY(), it.r.top, new Rect(it.r)));
+                t.spots.add(new Spot(label, it.r.centerX(), it.r.centerY(), it.r.top, new Rect(it.r), label));
             }
         }
+        scanErrorInputs(t, bounds);
         return t;
     }
 
@@ -318,6 +344,7 @@ public final class CompanionTapService extends AccessibilityService {
         String text = t == null ? "" : t.toString().trim();
         String desc = d == null ? "" : d.toString().trim();
         it.label = !text.isEmpty() ? text : desc;
+        it.raw = text;
         it.hint = h == null ? "" : h.toString();
         hash[0] = hash[0] * 31 + text.hashCode();
         n.getBoundsInScreen(it.r);
@@ -325,6 +352,7 @@ public final class CompanionTapService extends AccessibilityService {
         it.enabled = n.isEnabled();
         it.visible = n.isVisibleToUser();
         it.editable = n.isEditable();
+        if (it.editable) it.node = n;
         if (it.visible && n.isScrollable()) {
             int area = Math.max(0, it.r.width()) * Math.max(0, it.r.height());
             if (area > bestScrollArea) { bestScrollArea = area; bestScroll = n; }
@@ -355,6 +383,12 @@ public final class CompanionTapService extends AccessibilityService {
         long now = SystemClock.elapsedRealtime();
         boolean scrollEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_SCROLL, true);
 
+        String lowest = null, lowestCommand = "";
+        int lowestTop = Integer.MIN_VALUE;
+        for (Spot sp : tree.spots) if (sp.top > lowestTop) { lowestTop = sp.top; lowest = sp.label; lowestCommand = sp.command; }
+        // A full or failed chat is handled before anything else: new conversation, same command.
+        if (runRecovery(tree, generating, now, lowestCommand)) return;
+
         if (generating) {
             startPending = false;
             startArmPending = false;
@@ -369,9 +403,6 @@ public final class CompanionTapService extends AccessibilityService {
             }
         }
 
-        String lowest = null;
-        int lowestTop = Integer.MIN_VALUE;
-        for (Spot sp : tree.spots) if (sp.top > lowestTop) { lowestTop = sp.top; lowest = sp.label; }
         // While the chat is being scrolled the screen counts as changing, so the engine waits for the real end.
         boolean busy = tree.settling || scrolledLast;
         AutoTapEngine.Decision d = engine.step(generating, busy, tree.labels, now, lowest);
@@ -401,7 +432,7 @@ public final class CompanionTapService extends AccessibilityService {
                 Spot best = null;
                 for (Spot s : tree.spots) if (s.label.equals(d.label) && (best == null || s.top > best.top)) best = s;
                 if (best == null || !tapAt(best.x, best.y)) stopAuto("δεν μπόρεσα να πατήσω το κουμπί");
-                else lastStatus = "Πάτησα: " + d.label;
+                else { lastStatus = "Πάτησα: " + d.label; lastTapped = best.command == null ? "" : best.command; }
                 break;
             }
             case STOP_AMBIGUOUS: stopAuto("εμφανίστηκαν πολλά νέα κουμπιά, δεν μάντεψα"); break;
@@ -464,6 +495,277 @@ public final class CompanionTapService extends AccessibilityService {
         }, handler);
         if (!dispatched) tapDispatchPending = false;
         return dispatched;
+    }
+
+    // --------------------------------------------------------- error recovery
+
+    private static boolean has(String n, String... words) {
+        for (String w : words) if (n.equals(w)) return true;
+        return false;
+    }
+
+    /** Collects what the recovery needs from the tree: error text, "Start new chat", the menu, sidebar entry, composer and send button. */
+    private void scanErrorInputs(TreeSnap t, Rect bounds) {
+        ArrayList<String> texts = new ArrayList<>();
+        ArrayList<Integer> tops = new ArrayList<>();
+        Item composer = null, menu = null;
+        int menuDist = Integer.MAX_VALUE;
+        for (Item it : t.items) {
+            if (!it.visible) continue;
+            if (!it.label.isEmpty()) { texts.add(it.label); tops.add(it.r.top); }
+            String n = AutoTapPolicy.norm(it.label);
+            if (it.editable && it.node != null && (composer == null || it.r.width() > composer.r.width())) composer = it;
+            if (n.equals("start new chat") || (n.contains("start new chat") && n.length() <= 24)) {
+                if (t.startNewChat == null || it.r.top > t.startNewChat.top) t.startNewChat = new Rect(it.r);
+            }
+            if (t.sidebarNewChat == null && has(n, "new chat", "νεα συνομιλια")) t.sidebarNewChat = new Rect(it.r);
+            if (t.send == null && it.clickable && has(n, "send", "send message", "send prompt", "αποστολη")) t.send = new Rect(it.r);
+            if (it.clickable && it.r.centerX() < bounds.left + 0.25f * bounds.width() && it.r.centerY() < bounds.top + 0.18f * bounds.height()
+                    && it.r.width() <= 0.2f * bounds.width()) {
+                int dist = (it.r.centerX() - bounds.left) + (it.r.centerY() - bounds.top);
+                if (dist < menuDist) { menuDist = dist; menu = it; }
+            }
+        }
+        t.error = ChatError.detect(texts, tops, t.limitBottom);
+        if (menu != null) t.menu = new Rect(menu.r);
+        if (composer != null) {
+            t.composerNode = composer.node;
+            t.composer = new Rect(composer.r);
+            t.composerRaw = composer.raw;
+            t.composerHint = composer.hint;
+        }
+    }
+
+    private static boolean composerEmpty(TreeSnap t) {
+        String r = t.composerRaw == null ? "" : t.composerRaw.trim();
+        return r.isEmpty() || r.equals(t.composerHint) || AutoTapPolicy.composerHint(r) || AutoTapPolicy.norm(r).equals("follow up");
+    }
+
+    private RecoveryFlow.Obs buildObs(TreeSnap tree, boolean generating, String lowestCommand) {
+        RecoveryFlow.Obs o = new RecoveryFlow.Obs();
+        o.errorMax = tree.error == ChatError.Kind.MAX_LENGTH;
+        o.errorStream = tree.error == ChatError.Kind.STREAM;
+        o.generating = generating;
+        o.lowestCommand = lowestCommand == null ? "" : lowestCommand;
+        o.hasStartNewChat = tree.startNewChat != null;
+        o.hasMenu = true; // the corner button is tapped by position when the tree does not name it
+        o.hasSidebarNewChat = tree.sidebarNewChat != null;
+        o.hasComposer = tree.composerNode != null;
+        o.composerEmpty = composerEmpty(tree);
+        String cmd = recovery.command();
+        if (!cmd.isEmpty() && tree.composerRaw != null) {
+            String want = AutoTapPolicy.norm(cmd);
+            if (want.length() > 40) want = want.substring(0, 40);
+            o.composerHasCommand = AutoTapPolicy.norm(tree.composerRaw).contains(want);
+        }
+        return o;
+    }
+
+    private boolean tooManyRecoveries(long now) {
+        for (int i = recoveryTimes.size() - 1; i >= 0; i--) if (now - recoveryTimes.get(i) > 600000L) recoveryTimes.remove(i);
+        return recoveryTimes.size() >= 3;
+    }
+
+    private void copyToClipboard(String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && text != null && !text.isEmpty()) cm.setPrimaryClip(ClipData.newPlainText("MusicPanel", text));
+        } catch (RuntimeException ignored) {
+            // The command is also named in the status line.
+        }
+    }
+
+    private boolean setComposerText(AccessibilityNodeInfo node, String text) {
+        if (node == null) return false;
+        try {
+            node.refresh();
+            Bundle args = new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+            return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void tapRect(Rect r) { if (r != null) tapAt(r.centerX(), r.centerY()); }
+
+    /**
+     * Full chat ("maximum length") or failed message stream: open a new conversation and send the command that could not run
+     * (the button waiting at the end, or the last tapped one). Returns true while it owns the scan. On failure it stops, keeps
+     * the command in the clipboard and says why; it never deletes anything.
+     */
+    private boolean runRecovery(TreeSnap tree, boolean generating, long now, String lowestCommand) {
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_RECOVERY, true)) return false;
+        boolean wasActive = recovery.active();
+        RecoveryFlow.Act act = recovery.step(now, buildObs(tree, generating, lowestCommand), lastTapped);
+        if (!wasActive && recovery.active()) { // it just started
+            if (tooManyRecoveries(now)) {
+                recovery.reset();
+                stopAuto("πολλές διαδοχικές ανακάμψεις σε λίγη ώρα");
+                return true;
+            }
+            recoveryTimes.add(now);
+            engine.reset();
+            scrolledLast = false;
+        }
+        int w = tree.bounds.width();
+        switch (act) {
+            case TAP_START_NEW_CHAT: tapRect(tree.startNewChat); break;
+            case TAP_MENU:
+                if (tree.menu != null) tapRect(tree.menu);
+                else tapAt(tree.bounds.left + 0.0875f * w, tree.bounds.top + 0.192f * w);
+                break;
+            case TAP_SIDEBAR_NEW_CHAT: tapRect(tree.sidebarNewChat); break;
+            case SET_TEXT: setComposerText(tree.composerNode, recovery.command()); break;
+            case TAP_SEND:
+                if (tree.send != null) tapRect(tree.send);
+                else if (tree.composer != null) tapAt(tree.bounds.right - 0.1125f * w, tree.composer.centerY());
+                break;
+            case DONE:
+                lastTapped = recovery.command();
+                engine.reset();
+                scrolledLast = false;
+                lastStatus = "Ανάκαμψη: η εντολή στάλθηκε σε νέα συνομιλία";
+                return true;
+            case FAIL: {
+                String command = recovery.command();
+                String why = recovery.failReason();
+                copyToClipboard(command);
+                stopAuto("η ανάκαμψη απέτυχε: " + why + " — η εντολή αντιγράφηκε στο πρόχειρο");
+                return true;
+            }
+            default: break;
+        }
+        if (recovery.active()) {
+            String c = recovery.command();
+            lastStatus = "Ανάκαμψη: " + recovery.describe() + " «" + (c.length() > 40 ? c.substring(0, 40) + "…" : c) + "»";
+            return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------- reopening after a close
+
+    private static String clock(long wall) {
+        return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(wall));
+    }
+
+    private void markCleanStop() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_RUN_STATE, "clean").apply();
+    }
+
+    /** Written every few seconds while the service lives; a start that finds "running" and a fresh beat follows a crash or a kill. */
+    private void heartbeat() {
+        long now = System.currentTimeMillis();
+        if (now - lastHeartbeatWrite < 4000) return;
+        lastHeartbeatWrite = now;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_RUN_STATE, "running").putLong(KEY_ALIVE_AT, now).apply();
+    }
+
+    /** The helper was running unattended and the process died: bring the panel back (it reopens ChatGPT and the 70/30 split). */
+    private void relaunchPanelAfterRestart() {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        boolean unexpected = RestartPolicy.unexpectedRestart(p.getString(KEY_RUN_STATE, "clean"), p.getLong(KEY_ALIVE_AT, 0), now);
+        p.edit().putString(KEY_RUN_STATE, "running").putLong(KEY_ALIVE_AT, now).apply();
+        lastHeartbeatWrite = now;
+        if (!unexpected || !p.getBoolean(KEY_ENABLED, false)) return;
+        long[] times = RestartPolicy.decode(p.getString(KEY_PANEL_RELAUNCHES, ""));
+        if (!RestartPolicy.allowPanelRelaunch(times, now)) {
+            CompanionTapConfig.setEnabled(this, false);
+            restartNote = "Επανεκκίνηση: πολλά κλεισίματα σε λίγη ώρα, σταμάτησε";
+            return;
+        }
+        long[] more = Arrays.copyOf(times, times.length + 1);
+        more[times.length] = now;
+        p.edit().putString(KEY_PANEL_RELAUNCHES, RestartPolicy.encode(more, now)).apply();
+        try {
+            startActivity(MainActivity.restartIntent(this));
+            restartNote = "Επανεκκίνηση: το MusicPanel ξανάνοιξε μετά από κλείσιμο (" + clock(now) + ")";
+        } catch (RuntimeException e) {
+            restartNote = "Επανεκκίνηση: το Android δεν επέτρεψε το άνοιγμα από το παρασκήνιο";
+        }
+    }
+
+    /** While running: closes the system "keeps stopping" dialog and reopens ChatGPT when it is gone but the panel is on screen. */
+    private void watchdogTick() {
+        List<AccessibilityWindowInfo> windows = getWindows();
+        if (windows == null) return;
+        long now = SystemClock.elapsedRealtime();
+        String ownPackage = getPackageName(), chatPackage = targetPackage();
+        boolean ownVisible = false, chatVisible = false;
+        for (AccessibilityWindowInfo w : windows) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            String pkg = windowPackage(w);
+            if (ownPackage.equals(pkg)) ownVisible = true; else if (chatPackage.equals(pkg)) chatVisible = true;
+        }
+        dismissCrashDialog(windows);
+        if (chatVisible) { chatMissingSince = 0; return; }
+        if (chatMissingSince == 0) chatMissingSince = now;
+        if (!RestartPolicy.chatMissingTooLong(chatMissingSince, now, ownVisible)) return;
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long wall = System.currentTimeMillis();
+        long[] times = RestartPolicy.decode(p.getString(KEY_CHAT_LAUNCHES, ""));
+        if (!RestartPolicy.allowChatLaunch(times, wall)) {
+            if (RestartPolicy.countRecent(times, wall) >= RestartPolicy.MAX_CHAT_LAUNCHES) stopAuto("το ChatGPT κλείνει συνέχεια, δεν το ξανανοίγω άλλο");
+            return;
+        }
+        android.content.Intent launch = getPackageManager().getLaunchIntentForPackage(chatPackage);
+        if (launch == null) return;
+        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT);
+        long[] more = Arrays.copyOf(times, times.length + 1);
+        more[times.length] = wall;
+        p.edit().putString(KEY_CHAT_LAUNCHES, RestartPolicy.encode(more, wall)).apply();
+        try {
+            startActivity(launch);
+        } catch (RuntimeException e) {
+            restartNote = "Επανεκκίνηση: το Android δεν επέτρεψε το άνοιγμα του ChatGPT";
+            return;
+        }
+        chatMissingSince = 0;
+        resetState();
+        startPending = true; // scroll to the end and tap the button waiting there once the chat is back
+        requestLayout();
+        restartNote = "Επανεκκίνηση: το ChatGPT ξανάνοιξε (" + clock(wall) + ")";
+    }
+
+    private void gatherDialog(AccessibilityNodeInfo n, int depth, List<AccessibilityNodeInfo> nodes, List<String> labels) {
+        if (n == null || depth > 12 || nodes.size() >= 150) return;
+        CharSequence t = n.getText(), d = n.getContentDescription();
+        String label = t != null && t.length() > 0 ? t.toString() : d != null ? d.toString() : "";
+        if (!label.trim().isEmpty()) { nodes.add(n); labels.add(label.trim()); }
+        for (int i = 0; i < n.getChildCount(); i++) gatherDialog(n.getChild(i), depth + 1, nodes, labels);
+    }
+
+    /** Only dialogs drawn by the Android system itself ("android" package) and only the known crash wording are touched. */
+    private void dismissCrashDialog(List<AccessibilityWindowInfo> windows) {
+        for (AccessibilityWindowInfo w : windows) {
+            AccessibilityNodeInfo root = null;
+            try {
+                root = w.getRoot();
+                if (root == null || !"android".equals(String.valueOf(root.getPackageName()))) continue;
+                ArrayList<AccessibilityNodeInfo> nodes = new ArrayList<>();
+                ArrayList<String> labels = new ArrayList<>();
+                gatherDialog(root, 0, nodes, labels);
+                String pick = CrashDialog.pick(labels);
+                if (pick == null) continue;
+                for (int i = 0; i < labels.size(); i++) {
+                    if (!labels.get(i).equals(pick)) continue;
+                    AccessibilityNodeInfo target = nodes.get(i);
+                    for (int up = 0; up < 4 && target != null; up++) {
+                        if (target.isClickable() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                            restartNote = "Έκλεισα το παράθυρο σφάλματος του συστήματος";
+                            return;
+                        }
+                        target = target.getParent();
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // The dialog may vanish while it is being read.
+            } finally {
+                if (root != null) root.recycle();
+            }
+        }
     }
 
     // ------------------------------------------------------------ split layout
@@ -604,10 +906,12 @@ public final class CompanionTapService extends AccessibilityService {
             }
             if (covered) continue;
             StringBuilder sb = new StringBuilder();
+            String longest = "";
             for (Item it : tree.items) {
                 if (!it.label.isEmpty() && p.rect.contains(it.r.centerX(), it.r.centerY()) && sb.indexOf(it.label) < 0) {
                     if (sb.length() > 0) sb.append(' ');
                     sb.append(it.label);
+                    if (it.label.length() > longest.length()) longest = it.label;
                 }
             }
             String label = sb.toString().trim();
@@ -615,7 +919,7 @@ public final class CompanionTapService extends AccessibilityService {
             if (label.isEmpty()) label = UNLABELED;
             else if (AutoTapPolicy.denied(label)) continue;
             tree.labels.add(label);
-            tree.spots.add(new Spot(label, p.centerX, p.centerY, p.rect.top, p.rect));
+            tree.spots.add(new Spot(label, p.centerX, p.centerY, p.rect.top, p.rect, label.equals(UNLABELED) ? "" : longest.length() > 80 ? longest.substring(0, 80) : longest));
             tree.visualCount++;
         }
     }

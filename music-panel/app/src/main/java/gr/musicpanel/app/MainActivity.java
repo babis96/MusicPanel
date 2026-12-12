@@ -2,6 +2,7 @@ package gr.musicpanel.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -10,6 +11,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,6 +29,14 @@ import android.widget.Toast;
  */
 public final class MainActivity extends Activity {
     private static final String CHAT_PACKAGE = "com.openai.chatgpt";
+    static final String EXTRA_RESTART = "gr.musicpanel.app.extra.RESTART";
+
+    /** Intent that brings the panel back after a crash: it reopens ChatGPT and the split but keeps the helper running. */
+    static Intent restartIntent(Context context) {
+        return new Intent(context, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .putExtra(EXTRA_RESTART, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
     private int bg, surface, ink, muted;
     private TextView ratio, status;
     private Button toggle, accessibility;
@@ -101,13 +111,19 @@ public final class MainActivity extends Activity {
         palette();
         CompanionTapConfig.setTargetPackage(this, CHAT_PACKAGE);
         buildUi();
-        if (state == null) startSession();
+        if (state == null) {
+            if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_RESTART, false)) restoreSession();
+            else startSession();
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent != null && Intent.ACTION_MAIN.equals(intent.getAction())) startSession();
+        if (intent != null && Intent.ACTION_MAIN.equals(intent.getAction())) {
+            if (intent.getBooleanExtra(EXTRA_RESTART, false)) restoreSession();
+            else startSession();
+        }
     }
 
     @Override protected void onResume() {
@@ -171,6 +187,10 @@ public final class MainActivity extends Activity {
                 () -> startActivity(CompanionTapConfig.accessibilitySettingsIntent()));
         add(root, accessibility, 6);
 
+        Button battery = button("Ρυθμίσεις μπαταρίας (να μην κλείνει)", false,
+                () -> startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
+        add(root, battery, 6);
+
         setContentView(scroll);
         render();
     }
@@ -178,6 +198,13 @@ public final class MainActivity extends Activity {
     /** Fresh start: auto-tap paused, ChatGPT opened beside the panel, split brought to 70/30. */
     private void startSession() {
         CompanionTapConfig.setEnabled(this, false);
+        openChat();
+        CompanionTapService.requestLayout();
+        if (toggle != null) render();
+    }
+
+    /** After a crash restart: ChatGPT and the split come back, the helper keeps its state (it was running). */
+    private void restoreSession() {
         openChat();
         CompanionTapService.requestLayout();
         if (toggle != null) render();
@@ -231,6 +258,11 @@ public final class MainActivity extends Activity {
         } else {
             sb.append(CompanionTapService.lastStatus.isEmpty() ? "Η υπηρεσία ξεκινά…" : CompanionTapService.lastStatus);
             if (!CompanionTapService.layoutStatus.isEmpty()) sb.append('\n').append(CompanionTapService.layoutStatus);
+        }
+        if (!CompanionTapService.restartNote.isEmpty()) sb.append('\n').append(CompanionTapService.restartNote);
+        long crashAt = tapPrefs().getLong(CompanionTapService.KEY_CRASH_AT, 0);
+        if (crashAt > 0 && System.currentTimeMillis() - crashAt < 600000L) {
+            sb.append("\nΤελευταίο κρασάρισμα: ").append(tapPrefs().getString(CompanionTapService.KEY_CRASH_MSG, ""));
         }
         status.setText(sb.toString());
     }
